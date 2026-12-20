@@ -1,0 +1,24 @@
+# dev/addons workspace (Bedrock addons)
+
+- One folder per addon: `<addon>/{addon.json, bp/, rp/, README.md, <Name>.mcaddon}`. `addon.json` drives discovery.
+- `npm run ship` = validate + test + build + install. `npm run new -- <id> "Name"` scaffolds the next addon.
+- `npm run open` shows the live dev-pack folder. Game must be fully restarted to see new dev packs.
+- Never hand-edit `<Name>.mcaddon` (build artifact). Tune numbers in `bp/scripts/config.js`.
+- `bp/scripts/physics.js` is pure (no `@minecraft/server` import) so `tests/run.mjs` can unit test it;
+  keep it that way. `tools/gen-art.mjs` regenerates every PNG from code.
+- Install target is `behavior_packs`/`resource_packs` (what an import produces). `development_*_packs`
+  (`--dev`) never showed up in this 1.26 build's add-on picker AND registered the UUIDs, which made
+  every later .mcaddon double-click fail with "duplicate pack detected". Exactly one copy of a pack
+  may exist across all com.mojang roots.
+- Global Resources = resource packs only (per player, all worlds). Behavior packs are always per world:
+  Play > edit world > Add-ons > Behavior Packs. Never tell the user to look for a BP globally.
+- Hot reload = `npm run watch` (auto copy on save) + `/reload all` in game (needs cheats). `/reload`
+  alone refreshes functions + scripts only, not textures/models/items.
+- Multiplayer: a guest client owns its own movement, so an impulse (applyKnockback) sent to a guest
+  is silently ignored. Detect it (they keep falling while we hover-correct them) and switch them to
+  status effects: speed for the fast run/line, levitation to climb, slow_falling to hover. The host
+  keeps the precise impulse controller. Tune in config.remote.
+- BDS/Realm: the world is not hosted on a player device, so EVERY player is remote -> set
+  config.remote.force to "always". Install with "npm run bds -- --server <dir>" (copies packs, writes
+  world_*_packs.json, sets texturepack-required). Consoles (Xbox/PS/Switch) cannot join a dedicated
+  server at all - only Realms or a world hosted by a player.

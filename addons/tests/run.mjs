@@ -1,0 +1,334 @@
+// Headless test suite.
+//  - pure math tests for flight/tether/HUD
+//  - integration tests that load the real pack scripts against a fake
+//    @minecraft/server and step a tiny physics loop
+import assert from "node:assert/strict";
+import { register } from "node:module";
+
+register("./mock-loader.mjs", import.meta.url);
+
+const mock = await import("./mock-server.mjs");
+const { CONFIG } = await import("../jetpack/bp/scripts/config.js");
+const { MODE, applyFuel, computeFlight, tetherDecision } = await import("../jetpack/bp/scripts/physics.js");
+const { buildHudText } = await import("../jetpack/bp/scripts/hud.js");
+await import("../jetpack/bp/scripts/main.js");
+
+const { MockMob, MockPlayer, advance, emit, reset, state } = mock;
+
+const results = [];
+function test(name, fn) {
+  try {
+    fn();
+    results.push({ name, ok: true });
+  } catch (error) {
+    results.push({ name, ok: false, error });
+  }
+}
+
+const baseState = (over) => ({
+  fuel: 100,
+  sprinting: false,
+  jumping: false,
+  sneaking: false,
+  gliding: false,
+  creativeFlying: false,
+  onGround: false,
+  v: { x: 0, y: 0, z: 0 },
+  view: { x: 0, y: 0, z: 1 },
+  ...over,
+});
+
+const horizontalSpeed = (p) => Math.hypot(p.velocity.x, p.velocity.z);
+// Config with the tank switched on, used to test the finite-fuel behaviour.
+const FINITE_FUEL = { ...CONFIG, fuel: { ...CONFIG.fuel, infinite: false } };
+const lastBar = () => state.actionBars[state.actionBars.length - 1] ?? "";
+
+// --------------------------------------------------------------- pure math
+test("sneak cuts the engine", () => {
+  const cmd = computeFlight(baseState({ sneaking: true }), CONFIG);
+  assert.equal(cmd.mode, MODE.IDLE);
+  assert.equal(cmd.vertical, 0);
+  assert.deepEqual(cmd.horizontal, { x: 0, z: 0 });
+});
+
+test("walking on the ground gets no thrust and refuels", () => {
+  const cmd = computeFlight(baseState({ onGround: true, sprinting: false }), CONFIG);
+  assert.equal(cmd.mode, MODE.IDLE);
+  assert.equal(cmd.vertical, 0);
+  assert.ok(cmd.fuelDelta > 0, "should refuel on the ground");
+});
+
+test("empty tank falls (finite fuel config)", () => {
+  const cmd = computeFlight(baseState({ fuel: 0, sprinting: true }), FINITE_FUEL);
+  assert.equal(cmd.mode, MODE.DRY);
+  assert.equal(cmd.vertical, 0);
+});
+
+test("infinite fuel never drains and never reports DRY", () => {
+  const flying = computeFlight(baseState({ fuel: 0, sprinting: true }), CONFIG);
+  assert.equal(flying.mode, MODE.BOOST);
+  assert.equal(flying.fuelDelta, 0);
+  const hovering = computeFlight(baseState({ fuel: 0 }), CONFIG);
+  assert.equal(hovering.mode, MODE.HOVER);
+  assert.equal(hovering.fuelDelta, 0);
+});
+
+test("elytra / creative flight is left alone", () => {
+  assert.equal(computeFlight(baseState({ gliding: true, sprinting: true }), CONFIG).mode, MODE.OFF);
+  assert.equal(computeFlight(baseState({ creativeFlying: true }), CONFIG).mode, MODE.OFF);
+});
+
+test("sprinting pushes hard along the look direction", () => {
+  const cmd = computeFlight(baseState({ sprinting: true }), CONFIG);
+  assert.equal(cmd.mode, MODE.BOOST);
+  assert.ok(cmd.horizontal.z > 0.3, `expected forward thrust, got ${cmd.horizontal.z}`);
+  assert.equal(cmd.horizontal.x, 0);
+});
+
+test("looking up climbs", () => {
+  const cmd = computeFlight(baseState({ sprinting: true, view: { x: 0, y: 0.707, z: 0.707 } }), CONFIG);
+  assert.ok(cmd.vertical > 0.1, `expected climb, got ${cmd.vertical}`);
+});
+
+test("looking down dives hard", () => {
+  const cmd = computeFlight(baseState({ sprinting: true, view: { x: 0, y: -1, z: 0 } }), CONFIG);
+  assert.ok(cmd.vertical < -0.3, `expected dive, got ${cmd.vertical}`);
+});
+
+test("sprinting on the ground dashes instead of levitating", () => {
+  const cmd = computeFlight(baseState({ sprinting: true, onGround: true, v: { x: 0, y: 0, z: 0.2 } }), CONFIG);
+  assert.equal(cmd.mode, MODE.BOOST);
+  assert.equal(cmd.vertical, 0, "no lift while grounded without jump");
+  assert.ok(cmd.horizontal.z > 0.2, "should still push forward");
+});
+
+test("looking up takes off from the ground", () => {
+  const cmd = computeFlight(
+    baseState({ sprinting: true, onGround: true, view: { x: 0, y: 0.707, z: 0.707 } }),
+    CONFIG,
+  );
+  assert.ok(cmd.vertical > 0);
+});
+
+test("a fast fall is never braked while sprinting", () => {
+  const cmd = computeFlight(baseState({ sprinting: true, v: { x: 0, y: -1.2, z: 0 } }), CONFIG);
+  assert.equal(cmd.vertical, 0);
+  assert.ok(cmd.horizontal.z > 0.3, "horizontal thrust must still apply");
+});
+
+test("jump overrides the vertical target upward", () => {
+  const cmd = computeFlight(baseState({ sprinting: true, jumping: true, view: { x: 0, y: -1, z: 0 } }), CONFIG);
+  assert.ok(cmd.vertical > 0, "jump should always climb");
+});
+
+test("hover cushions a fall instead of letting it run", () => {
+  const cmd = computeFlight(baseState({ v: { x: 0, y: -1.5, z: 0 } }), CONFIG);
+  assert.equal(cmd.mode, MODE.HOVER);
+  assert.ok(cmd.vertical > 0, "should push back up");
+  assert.ok(cmd.vertical <= CONFIG.hover.maxImpulse);
+  assert.deepEqual(cmd.horizontal, { x: 0, z: 0 }, "hover must never add horizontal speed");
+});
+
+test("fuel math clamps both ends", () => {
+  assert.equal(applyFuel(99, 5, CONFIG), 100);
+  assert.equal(applyFuel(1, -50, CONFIG), 0);
+  assert.equal(applyFuel(50, 0, CONFIG), 50);
+});
+
+test("tether anchor sits behind the player", () => {
+  const d = tetherDecision({ x: 0, y: 64, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 65.1, z: -2.6 }, CONFIG);
+  assert.ok(Math.abs(d.distance) < 0.01, `anchor should be where the mob is, got ${d.distance}`);
+  assert.equal(d.shouldMove, false);
+});
+
+test("tether drags a distant mob and releases a lost one", () => {
+  const near = tetherDecision({ x: 0, y: 64, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 64, z: 20 }, CONFIG);
+  assert.equal(near.shouldMove, true);
+  assert.equal(near.shouldRelease, false);
+  const far = tetherDecision({ x: 0, y: 64, z: 0 }, { x: 0, y: 0, z: 1 }, { x: 0, y: 64, z: 60 }, CONFIG);
+  assert.equal(far.shouldRelease, true);
+});
+
+test("hud text shows a bar, the percentage and the mode", () => {
+  assert.ok(buildHudText({ fuel: 0, mode: MODE.BOOST, fuelInfinite: true }).includes("INF"));
+  const full = buildHudText({ fuel: 100, mode: MODE.BOOST });
+  assert.ok(full.includes("100%"));
+  assert.ok(full.includes("BOOST"));
+  assert.equal((full.match(/\u2588/g) ?? []).length, 10);
+  const low = buildHudText({ fuel: 40, mode: MODE.HOVER });
+  assert.equal((low.match(/\u2588/g) ?? []).length, 4);
+  const towing = buildHudText({ fuel: 80, mode: MODE.BOOST, tetherName: "Cow", tetherDistance: 12.4 });
+  assert.ok(towing.includes("Cow"));
+  assert.ok(towing.includes("12m"));
+});
+
+// ------------------------------------------------------------ integration
+function freshPlayer(options) {
+  reset();
+  const player = new MockPlayer(options);
+  player.equipJetpack();
+  state.players.push(player);
+  return player;
+}
+
+test("level sprint flight reaches jetpack speed and holds altitude", () => {
+  const player = freshPlayer({ y: 120 });
+  player.isSprinting = true;
+  player.setLook(0, 0);
+  advance(80);
+  const speed = horizontalSpeed(player);
+  assert.ok(speed >= 1.0, `expected >= 1.0 blocks/tick, got ${speed.toFixed(2)}`);
+  assert.ok(player.location.y > 118, `altitude drifted to ${player.location.y.toFixed(2)}`);
+  assert.ok(lastBar().includes("BOOST"), `hud was "${lastBar()}"`);
+  if (!CONFIG.fuel.infinite) assert.ok(player.getDynamicProperty("jp_fuel") < 100, "fuel should drain");
+  else assert.ok((player.getDynamicProperty("jp_fuel") ?? 100) === 100, "infinite fuel must not drain");
+  assert.ok(state.particles.some((p) => p.name === "jetpack:thruster"), "should spawn thruster particles");
+});
+
+test("sprint + look down dives far faster than hover", () => {
+  const diver = freshPlayer({ y: 200 });
+  diver.isSprinting = true;
+  diver.setLook(0, 70);
+  advance(40);
+  assert.ok(diver.velocity.y < -1.0, `dive speed was ${diver.velocity.y.toFixed(2)}`);
+
+  const hoverer = freshPlayer({ y: 200 });
+  hoverer.setLook(0, 70);
+  advance(40);
+  assert.ok(hoverer.velocity.y > -0.6, `hover sink was ${hoverer.velocity.y.toFixed(2)}`);
+});
+
+test("without sprint there is no horizontal assist at all", () => {
+  const player = freshPlayer({ y: 150 });
+  advance(40);
+  assert.ok(horizontalSpeed(player) < 0.01, `got ${horizontalSpeed(player)}`);
+  assert.ok(player.velocity.y > -0.6, `sink too fast: ${player.velocity.y}`);
+});
+
+test("the host keeps using impulses and never applies effects", () => {
+  const player = freshPlayer({ y: 300 });
+  player.setLook(0, 0);
+  advance(80);
+  assert.equal(state.effects.length, 0, "no status effects needed for the host");
+  assert.ok(player.velocity.y > -0.6, "hover held");
+});
+
+test("a remote client switches to effect-based flight", () => {
+  const player = freshPlayer({ y: 300 });
+  player.ignoreKnockback = true; // guest: their device owns movement
+  advance(80); // hovering, impulse ignored -> detection fires
+  player.isSprinting = true;
+  player.setLook(0, -50); // looking up
+  advance(20);
+  assert.ok(state.effects.some((e) => e.id === "levitation" && e.amplifier > 1), "levitation should lift them");
+  assert.ok(state.effects.some((e) => e.id === "speed"), "speed effect for the fast run");
+  assert.ok(lastBar().includes("(eff)"), `hud was "${lastBar()}"`);
+});
+
+test("a remote client not sprinting gets a cushioned descent", () => {
+  const player = freshPlayer({ y: 300 });
+  player.ignoreKnockback = true;
+  advance(80);
+  assert.ok(state.effects.some((e) => e.id === "slow_falling"));
+});
+
+test("dedicated-server mode forces effect flight for everyone", () => {
+  const before = CONFIG.fuel.infinite;
+  const prevForce = CONFIG.remote.force;
+  CONFIG.remote.force = "always";
+  try {
+    const player = freshPlayer({ y: 300 });
+    player.isSprinting = true;
+    player.setLook(0, -50);
+    advance(10);
+    assert.ok(state.effects.some((e) => e.id === "levitation"), "levitation applied immediately");
+    assert.equal(state.knockbacks.length, 0, "no point sending impulses to a server-side player");
+  } finally {
+    CONFIG.remote.force = prevForce;
+    CONFIG.fuel.infinite = before;
+  }
+});
+
+test("sneaking gives a normal free fall and no thrust", () => {
+  const player = freshPlayer({ y: 200 });
+  player.isSprinting = true;
+  player.isSneaking = true;
+  advance(40);
+  assert.equal(state.knockbacks.length, 0, "engine should be fully off");
+  assert.ok(player.velocity.y < -1.5, `expected free fall, got ${player.velocity.y}`);
+});
+
+test("landing with the jetpack cancels fall damage", () => {
+  const player = freshPlayer({ y: 100 });
+  const event = { hurtEntity: player, damageSource: { cause: "fall" }, damage: 12, cancel: false };
+  emit("before:entityHurt", event);
+  assert.equal(event.cancel, true);
+
+  const unarmoured = { hurtEntity: new MockPlayer(), damageSource: { cause: "fall" }, damage: 12, cancel: false };
+  emit("before:entityHurt", unarmoured);
+  assert.equal(unarmoured.cancel, false);
+
+  const lava = { hurtEntity: player, damageSource: { cause: "fire" }, damage: 5, cancel: false };
+  emit("before:entityHurt", lava);
+  assert.equal(lava.cancel, false, "only fall damage is cancelled");
+});
+
+test("punching a mob tows it and punching again releases it", () => {
+  const player = freshPlayer({ y: 100 });
+  const cow = new MockMob("minecraft:cow", { x: 0, y: 100, z: 5 });
+  state.entities.push(cow);
+
+  emit("after:entityHitEntity", { damagingEntity: player, hitEntity: cow });
+  assert.equal(player.getDynamicProperty("jp_tether"), cow.id);
+  assert.equal(cow.getDynamicProperty("jp_owner"), player.id);
+
+  player.location.y = 130; // fly up
+  advance(10);
+  const followed = state.teleports.filter((t) => t.id === cow.id);
+  assert.ok(followed.length > 0, "mob should be teleported to follow");
+  assert.ok(cow.location.y > 120, `mob did not come along: y=${cow.location.y}`);
+
+  emit("after:entityHitEntity", { damagingEntity: player, hitEntity: cow });
+  assert.equal(player.getDynamicProperty("jp_tether"), undefined);
+  assert.equal(cow.getDynamicProperty("jp_owner"), undefined);
+});
+
+test("removing the jetpack drops the towed mob", () => {
+  const player = freshPlayer({ y: 100 });
+  const pig = new MockMob("minecraft:pig", { x: 0, y: 100, z: 4 });
+  state.entities.push(pig);
+  emit("after:entityHitEntity", { damagingEntity: player, hitEntity: pig });
+  player.equipment.delete("Chest");
+  advance(4);
+  assert.equal(player.getDynamicProperty("jp_tether"), undefined);
+});
+
+test("hud shows INF and a full bar when fuel is unlimited", () => {
+  const player = freshPlayer({ y: 400 });
+  player.isSprinting = true;
+  player.setLook(0, 0);
+  player.setDynamicProperty("jp_fuel", 1);
+  advance(20);
+  assert.ok(lastBar().includes("INF"), `hud was "${lastBar()}"`);
+  assert.ok(lastBar().includes("BOOST"), `hud was "${lastBar()}"`);
+  assert.equal((lastBar().match(/\u2588/g) ?? []).length, 10);
+  assert.equal(player.getDynamicProperty("jp_fuel") ?? 100, 1, "fuel untouched when unlimited");
+});
+
+test("players are told the controls exactly once", () => {
+  const player = freshPlayer({ y: 100 });
+  advance(6);
+  assert.equal(state.messages.length, 1);
+  assert.ok(state.messages[0].includes("Sprint"));
+  advance(6);
+  assert.equal(state.messages.length, 1, "onboarding must not repeat");
+});
+
+// ---------------------------------------------------------------- reporting
+const failed = results.filter((r) => !r.ok);
+for (const r of results) {
+  console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}`);
+  if (!r.ok) console.log(`      ${r.error.message}`);
+}
+console.log(`\n${results.length - failed.length}/${results.length} tests passed`);
+if (failed.length) process.exit(1);
