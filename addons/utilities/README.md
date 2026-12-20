@@ -21,7 +21,8 @@ Wear it in the **chestplate** slot.
 | Sprint + jump | extra vertical boost |
 | Sprint on the ground | fast ground dash, no accidental takeoff |
 | No sprint | normal movement, soft hover when airborne |
-| Sneak | engine off, normal walking and falling |
+| Sneak | engine off while held, normal walking and falling |
+| `/scriptevent jetpack:off` | engine switch: pack fully off (no thrust, no hover, no effects) until `jetpack:on` |
 | Punch a mob | tow it; punch again to release |
 
 The action bar shows `JET [########--] 84% BOOST`, and `>> Cow (6m)` when you are towing something.
@@ -51,6 +52,35 @@ skipped. Each extra block costs 1 durability; at 0 the tool breaks like any othe
 
 Caps live in `bp/scripts/config.js` under `tool.*`: `areaSize` (5), `maxBlocks` (64),
 `fellTrees`, `treeLimits.maxLogs` (400), `treeLimits.maxLeaves` (900), `durabilityPerBlock` (1).
+
+### Engine switch
+
+There is no chat event in this API version, so the switch is a scriptevent:
+
+| Command | Effect |
+| --- | --- |
+| `/scriptevent jetpack:off` | off for the player who ran it |
+| `/scriptevent jetpack:on` | back on |
+| `/scriptevent jetpack:toggle` | flip it |
+| `/scriptevent jetpack:off Steve` | off for one named player |
+| `scriptevent jetpack:off` (server console, no name) | everyone online |
+
+The state is stored per player in the `jp_on` dynamic property, so it survives rejoining, and the
+HUD reads `OFF` while the pack is switched off. Ground handling also latches "on ground" for 3 ticks
+(`hover.groundLatchTicks`), because a single flickering `isOnGround` tick used to engage the hover
+servo and lift a walking player a few pixels.
+
+## Road Tool
+
+Right-click (use) on any block: lays a flat strip **5 wide x 50 long x 5 tall** starting at your feet
+and running along the nearest horizontal axis to where you look.
+
+- 1 layer paved with `smooth_stone` (fills trenches, levels bumps, drains water)
+- 1 layer of `stone` bed underneath, only where there was air/water
+- 3 layers above cleared to air, so hills, stumps and overhangs get cut down to grade
+
+It is 4 `fill` commands, so it lands in one tick. Material and dimensions live in `config.js` under
+`tool.road` (`length`, `width`, `height`, `surface`, `bed`, `clearAbove`).
 
 ## Crafting
 

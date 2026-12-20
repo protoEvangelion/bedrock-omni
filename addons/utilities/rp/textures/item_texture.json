@@ -7,6 +7,9 @@
     },
     "omnitool": {
       "textures": "textures/items/omnitool"
+    },
+    "roadtool": {
+      "textures": "textures/items/roadtool"
     }
   }
 }

@@ -15,11 +15,25 @@ export const CONFIG = {
   },
 
   hover: {
-    // Blocks per tick we aim for while airborne without sprinting. Small and
-    // negative = a gentle float-down, not a hard lock and not a freefall.
-    sinkRate: -0.06,
+    // Blocks per tick we aim for while airborne without sprinting. 0 = hold
+    // altitude exactly (the servo brakes any sink instead of letting it build).
+    sinkRate: 0,
     gain: 0.9,
     maxImpulse: 0.65,
+
+    // Altitude lock. When it lands on the impulse path the servo holds Y. On
+    // the effect path (dedicated server: every player is a remote client) the
+    // client owns its position, so the only authoritative way to pin Y is a
+    // teleport. Paired with one continuous slow_falling the per-tick correction
+    // is ~0.03 blocks, i.e. sub-pixel - no visible movement at all.
+    holdY: true,
+    holdEpsilon: 0.02, // skip the teleport when drift is smaller than this
+
+    // isOnGround flickers false for a tick on stairs, slabs and sprint steps.
+    // One false tick is enough to engage the hover servo and lift a walking
+    // player a few pixels, which reads as "the pack hovers me on the ground".
+    // Stay treated-as-grounded for this many ticks after the last real contact.
+    groundLatchTicks: 3,
   },
 
   boost: {
@@ -69,6 +83,19 @@ export const CONFIG = {
   // Aether Omnitool: 5x5 face mining, whole-tree felling, one-hit dig speed on
   // every block (the speed itself comes from the item JSON's digger component).
   tool: {
+    // Road tool: one click lays a flat strip. Width is centred on the player,
+    // length runs from the player along the nearest horizontal axis. Height 5 =
+    // 1 bed layer + 1 paved surface + 3 layers cleared above, all centred on
+    // the block the player stands on.
+    road: {
+      length: 50,
+      width: 5,
+      height: 5,
+      surface: "minecraft:smooth_stone",
+      bed: "minecraft:stone",
+      durabilityPerUse: 1,
+      clearAbove: true, // cut hills/stumps down to road level
+    },
     areaSize: 5, // 5x5 face, oriented by where you are looking
     maxBlocks: 64, // hard cap on blocks removed by one swing
     fellTrees: true, // logs trigger a whole-tree fell instead of the 5x5
@@ -92,6 +119,9 @@ export const CONFIG = {
 export const IDS = {
   item: "jetpack:jetpack",
   omnitool: "utilities:omnitool",
+  roadTool: "utilities:roadtool",
+  // Per-player on/off switch for the whole engine.
+  onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",
   boostParticle: "jetpack:boost",
   tetherParticle: "jetpack:tether",

@@ -1,8 +1,8 @@
 {
   "id": "utilities",
   "name": "AAA Utilities",
-  "version": "1.1.0",
-  "description": "Aether MK2 jetpack plus the Aether Omnitool: 5x5 face mining, whole-tree felling, pick/shovel/axe in one.",
+  "version": "1.2.0",
+  "description": "Aether MK2 jetpack, Aether Omnitool (5x5 mining, tree felling) and Road Tool (5x50 flat strip).",
   "author": "daisy",
   "packs": {
     "bp": { "folder": "bp", "label": "AAA Utilities BP" },
@@ -13,7 +13,9 @@
     "jump": "Extra vertical boost while sprinting",
     "sneak": "Cut thrust / precision mode for the omnitool",
     "punch_mob": "Tow it, punch again to release",
-    "mine": "5x5 face with the omnitool, whole tree for logs"
+    "mine": "5x5 face with the omnitool, whole tree for logs",
+    "use_roadtool": "Lay a flat 5x50 road strip",
+    "engine_switch": "/scriptevent jetpack:off (on / toggle, optional player name)"
   },
   "notes": "Requires Minecraft Bedrock 1.21+ with script module @minecraft/server 2.12.0 (no experiments needed).",
   "file": "AAA-Utilities"

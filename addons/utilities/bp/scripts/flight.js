@@ -14,7 +14,7 @@ let fxTick = 0;
 const link = (id) => {
   let l = links.get(id);
   if (!l) {
-    l = { remote: false, hoverTicks: 0, sfCd: 0 };
+    l = { remote: false, hoverTicks: 0, sfCd: 0, anchorY: null, groundTicks: 0 };
     links.set(id, l);
   }
   return l;
@@ -47,6 +47,40 @@ export function isWearingJetpack(player) {
   } catch {
     return false;
   }
+}
+
+/** Engine switch. Absent property means "on", so existing players keep flying. */
+export function isEngineOn(player) {
+  try {
+    return player.getDynamicProperty(IDS.onProp) !== false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Turn the whole pack on or off for one player. Off means: no impulses, no
+ * effects, no altitude lock - just a normal player wearing a backpack.
+ */
+export function setEngine(player, on) {
+  try {
+    player.setDynamicProperty(IDS.onProp, !!on);
+  } catch {
+    /* ignore */
+  }
+  const l = link(player.id);
+  l.anchorY = null;
+  l.hoverTicks = 0;
+  if (!on) releaseEffects(player);
+  try {
+    player.playSound(on ? "random.click" : "random.break", { volume: 0.6, pitch: on ? 1.4 : 0.7 });
+    player.onScreenDisplay.setActionBar(
+      on ? `${S}aJETPACK ON${S}r` : `${S}cJETPACK OFF${S}r ${S}7(no thrust, no hover)`,
+    );
+  } catch {
+    /* ignore */
+  }
+  return !!on;
 }
 
 export function getFuel(player) {
@@ -96,6 +130,8 @@ function onboard(player) {
         `${S}7- Sneak cuts the engine (normal walking and falling)`,
         `${S}7- Aether Omnitool: mining cuts a 5x5 face, logs fell the whole tree`,
         `${S}7- Sneak while mining = precision mode (one block, no area)`,
+        `${S}7- Road Tool: right-click to lay a flat 5x50 strip`,
+        `${S}7- Engine switch: /scriptevent jetpack:off (or :on / :toggle)`,
         `${S}7- Punch a mob to tow it, punch again to drop it`,
       ].join("\n"),
     );
@@ -109,6 +145,25 @@ function effect(player, name, ticks, amplifier) {
     player.addEffect(name, ticks, { amplifier, showParticles: false, showIcon: false });
   } catch {
     /* ignore */
+  }
+}
+
+/**
+ * Pin a player's altitude. Runs on the effect path, where the client owns
+ * position and velocity impulses are ignored. X/Z are taken from the player's
+ * own location so walking still works; only Y is overwritten. keepVelocity is
+ * kept so horizontal motion is not reset.
+ */
+function lockAltitude(player, anchorY, epsilon) {
+  try {
+    const loc = player.location;
+    if (Math.abs(loc.y - anchorY) < epsilon) return;
+    player.teleport(
+      { x: loc.x, y: anchorY, z: loc.z },
+      { dimension: player.dimension, keepVelocity: true },
+    );
+  } catch {
+    /* entity gone or teleport refused - never break flight over it */
   }
 }
 
@@ -141,8 +196,25 @@ export function tickFlight(player) {
   }
 
   const state = readState(player);
-  const cmd = computeFlight(state, CONFIG);
   const l = link(player.id);
+
+  // --- engine switch -------------------------------------------------------
+  if (!isEngineOn(player)) {
+    releaseEffects(player);
+    l.anchorY = null;
+    r.thrusting = false;
+    r.mode = MODE.OFF;
+    return { equipped: true, mode: MODE.OFF, fuel: state.fuel, remote: l.remote, disabled: true };
+  }
+
+  // --- ground latch --------------------------------------------------------
+  // Treat the player as grounded for a few ticks after real contact so a single
+  // flickering isOnGround tick cannot start the hover servo while walking.
+  if (state.onGround) l.groundTicks = CONFIG.hover.groundLatchTicks;
+  else l.groundTicks = Math.max(0, l.groundTicks - 1);
+  const grounded = state.onGround || l.groundTicks > 0;
+
+  const cmd = computeFlight({ ...state, onGround: grounded }, CONFIG);
 
   // --- guest detection -----------------------------------------------------
   // The servo commands a hover sink rate of a few cm per tick. If the player
@@ -171,7 +243,7 @@ export function tickFlight(player) {
   }
 
   if (l.remote) {
-    applyEffectFlight(player, state, cmd, l);
+    applyEffectFlight(player, { ...state, onGround: grounded }, cmd, l);
   } else {
     try {
       // One small impulse per tick is the servo. Physics (gravity, drag,
@@ -259,6 +331,7 @@ function applyEffectFlight(player, state, cmd, l) {
   const grounded = cmd.mode === MODE.IDLE || cmd.mode === MODE.DRY || cmd.mode === MODE.OFF;
 
   if (grounded || state.onGround) {
+    l.anchorY = null;
     releaseEffects(player);
     return;
   }
@@ -273,6 +346,7 @@ function applyEffectFlight(player, state, cmd, l) {
   const diving = !state.jumping && look < -0.15;
 
   if (climbing) {
+    l.anchorY = null;
     clear(player, "slow_falling");
     // Constant amplifier for the whole climb: a steady rise, not a jolt.
     effect(player, "levitation", 20, fb.climbAmp);
@@ -280,16 +354,29 @@ function applyEffectFlight(player, state, cmd, l) {
   }
 
   if (diving) {
+    l.anchorY = null;
     clear(player, "levitation");
     clear(player, "slow_falling");
     return;
   }
 
-  // Level flight / hover: levitation off, cushions on. No altitude correction,
-  // therefore nothing that can oscillate.
+  // Level flight / boost: levitation off, cushion on, no altitude lock. Boost
+  // is deliberate travel and has to be able to follow the terrain.
   clear(player, "levitation");
   if (l.sfCd === 0) {
     effect(player, "slow_falling", fb.slowFallTicks, 0);
     l.sfCd = fb.refreshTicks;
+  }
+
+  // HOVER ONLY: do nothing except stay in place. The slow_falling above keeps
+  // the fall rate microscopic, and this snaps Y back onto the anchor every
+  // tick. Because the correction is ~0.03 blocks the eye cannot see it, so the
+  // world stays put - unlike the old duty-cycled levitation, which moved the
+  // camera 20 times a second.
+  if (cmd.mode === MODE.HOVER && CONFIG.hover.holdY) {
+    if (l.anchorY === null) l.anchorY = state.y;
+    lockAltitude(player, l.anchorY, CONFIG.hover.holdEpsilon);
+  } else {
+    l.anchorY = null;
   }
 }
