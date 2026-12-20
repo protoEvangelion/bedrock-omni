@@ -5,6 +5,7 @@ import {
   debugInfo,
   isEngineOn,
   isWearingJetpack,
+  lastKnown,
   releaseEffects,
   setEngine,
   tickFlight,
@@ -67,7 +68,21 @@ system.afterEvents.scriptEventReceive.subscribe((event) => {
   try {
     if (!event.id?.startsWith("jetpack:")) return;
     const action = event.id.slice("jetpack:".length);
-    if (action !== "on" && action !== "off" && action !== "toggle" && action !== "debug") return;
+    if (!["on", "off", "toggle", "debug", "where"].includes(action)) return;
+
+    if (action === "where") {
+      for (const p of world.getAllPlayers()) {
+        try {
+          const loc = p.location;
+          const line = `${p.name}: ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)}, ${loc.z.toFixed(1)} @ ${p.dimension.id}`;
+          console.log(`[utils] ${line}`);
+          p.sendMessage(`\u00a7b${line}`);
+        } catch {
+          /* ignore */
+        }
+      }
+      return;
+    }
 
     if (action === "debug") {
       const who = (event.message || "").trim().toLowerCase();
@@ -206,6 +221,13 @@ world.afterEvents.entityDie.subscribe((event) => {
 
 world.afterEvents.playerLeave.subscribe((event) => {
   try {
+    // Record where they were, so "last position" survives the disconnect.
+    const last = lastKnown(event.playerId);
+    if (last) {
+      console.log(
+        `[utils] ${event.playerName} left at ${last.x}, ${last.y}, ${last.z} (${last.dimension})`,
+      );
+    }
     clearRuntime(event.playerId);
   } catch {
     /* ignore */
