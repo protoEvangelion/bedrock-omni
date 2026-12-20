@@ -1,6 +1,14 @@
 import { EntityDamageCause, ItemStack, system, world } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
-import { clearRuntime, isEngineOn, isWearingJetpack, releaseEffects, setEngine, tickFlight } from "./flight.js";
+import {
+  clearRuntime,
+  debugInfo,
+  isEngineOn,
+  isWearingJetpack,
+  releaseEffects,
+  setEngine,
+  tickFlight,
+} from "./flight.js";
 import { renderHud } from "./hud.js";
 import { grabOrRelease, releaseTether, tickTether } from "./tether.js";
 import { initOmnitool } from "./mining.js";
@@ -59,7 +67,22 @@ system.afterEvents.scriptEventReceive.subscribe((event) => {
   try {
     if (!event.id?.startsWith("jetpack:")) return;
     const action = event.id.slice("jetpack:".length);
-    if (action !== "on" && action !== "off" && action !== "toggle") return;
+    if (action !== "on" && action !== "off" && action !== "toggle" && action !== "debug") return;
+
+    if (action === "debug") {
+      const who = (event.message || "").trim().toLowerCase();
+      const all = world.getAllPlayers();
+      const target =
+        (who && all.find((p) => p.name.toLowerCase() === who)) ||
+        (event.initiator?.typeId === "minecraft:player" ? event.initiator : undefined) ||
+        all[0];
+      if (!target) {
+        console.warn("[jetpack] debug: no player online");
+        return;
+      }
+      console.log(`[jetpack] debug ${target.name} ${debugInfo(target)}`);
+      return;
+    }
 
     const wanted = (event.message || "").trim().toLowerCase();
     const all = world.getAllPlayers();
