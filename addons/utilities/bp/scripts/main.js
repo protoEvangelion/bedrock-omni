@@ -1,12 +1,61 @@
 import { EntityDamageCause, system, world } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { clearRuntime, isWearingJetpack, releaseEffects, tickFlight } from "./flight.js";
+import { clearRuntime, isEngineOn, isWearingJetpack, releaseEffects, setEngine, tickFlight } from "./flight.js";
 import { renderHud } from "./hud.js";
 import { grabOrRelease, releaseTether, tickTether } from "./tether.js";
 import { initOmnitool } from "./mining.js";
+import { initRoadTool } from "./roadtool.js";
 
-// The omnitool works off a block-break event, so it only needs subscribing.
+// Both tools work off events, so they only need subscribing.
 initOmnitool();
+initRoadTool();
+
+// ---------------------------------------------------------------------------
+// Engine switch. There is no chat event in this API version, so the toggle is
+// a scriptevent:
+//   /scriptevent jetpack:off            -> the player who ran it
+//   /scriptevent jetpack:off Steve      -> one named player
+//   (from the server console, no target)-> everyone online
+// ---------------------------------------------------------------------------
+system.afterEvents.scriptEventReceive.subscribe((event) => {
+  try {
+    if (!event.id?.startsWith("jetpack:")) return;
+    const action = event.id.slice("jetpack:".length);
+    if (action !== "on" && action !== "off" && action !== "toggle") return;
+
+    const wanted = (event.message || "").trim().toLowerCase();
+    const all = world.getAllPlayers();
+    let targets = [];
+    if (wanted) {
+      const match = all.find((p) => p.name.toLowerCase() === wanted);
+      if (!match) {
+        console.warn(`[jetpack] no player named "${wanted}"`);
+        return;
+      }
+      targets = [match];
+    } else if (event.initiator?.typeId === "minecraft:player") {
+      targets = [event.initiator];
+    } else {
+      targets = all; // console ran it: apply to everyone
+    }
+
+    for (const player of targets) {
+      const next = action === "on" ? true : action === "off" ? false : !isEngineOn(player);
+      setEngine(player, next);
+      try {
+        console.log(`[jetpack] engine ${next ? "on" : "off"} for ${player.name}`);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch (err) {
+    try {
+      console.warn(`[jetpack] scriptevent failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+  }
+});
 
 // Proves at boot that the pack loaded and which flight model is active.
 console.log("[jetpack] scripts loaded: impulse servo + steady effect fallback");

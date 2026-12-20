@@ -49,11 +49,10 @@ export function computeFlight(state, cfg) {
     // movement stays exactly as fast as vanilla walking.
     const hp = cfg.hover;
     const errY = hp.sinkRate - v.y;
-    const vertical = clamp(
-      errY * hp.gain + GRAVITY_PER_TICK * cfg.tickInterval,
-      -hp.maxImpulse,
-      hp.maxImpulse,
-    );
+    // Gravity feed-forward only while actually falling. Adding it at rest makes
+    // the servo target a positive velocity, which nudged a walking player up.
+    const feed = v.y < -0.05 ? GRAVITY_PER_TICK * cfg.tickInterval : 0;
+    const vertical = clamp(errY * hp.gain + feed, -hp.maxImpulse, hp.maxImpulse);
     return {
       mode: MODE.HOVER,
       vertical: Math.abs(vertical) < 0.01 ? 0 : vertical,
