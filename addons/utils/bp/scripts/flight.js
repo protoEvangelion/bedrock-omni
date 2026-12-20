@@ -34,6 +34,12 @@ export function clearRuntime(id) {
   links.delete(id);
 }
 
+/** Last seen position for a player id, or undefined if we never ticked them. */
+export function lastKnown(id) {
+  const r = runtime.get(id);
+  return r?.lastPos ? { ...r.lastPos, dimension: r.lastDim } : undefined;
+}
+
 export function isRemoteLink(id) {
   return links.get(id)?.remote === true;
 }
@@ -225,6 +231,16 @@ export function tickFlight(player) {
   const equipped = isWearingJetpack(player);
   const r = rt(player.id);
   r.equipped = equipped;
+
+  // Remember where everyone is, every tick, including players without the pack.
+  // It is the only way to answer "where was X last" once they log off.
+  try {
+    const loc = player.location;
+    r.lastPos = { x: Math.round(loc.x * 10) / 10, y: Math.round(loc.y * 10) / 10, z: Math.round(loc.z * 10) / 10 };
+    r.lastDim = player.dimension.id;
+  } catch {
+    /* entity gone mid-tick */
+  }
 
   if (!equipped) {
     r.thrusting = false;
