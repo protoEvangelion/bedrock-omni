@@ -81,15 +81,17 @@ servo and lift a walking player a few pixels.
 
 ## Road Tool
 
-Right-click (use) on any block: lays a flat strip **5 wide x 50 long x 5 tall** starting at your feet
-and running along the nearest horizontal axis to where you look.
+**Hit a block** (left-click) with it in hand and it clears **5 wide x 50 long x 1 tall** at the Y
+level of that block: 2 blocks to your left, your column, 2 to your right, running 50 blocks forward
+along the nearest horizontal axis you are facing. Right-click does the same thing anchored on the
+block you used. Sneak disables it so you can still mine normally.
 
-- 1 layer paved with `smooth_stone` (fills trenches, levels bumps, drains water)
-- 1 layer of `stone` bed underneath, only where there was air/water
-- 3 layers above cleared to air, so hills, stumps and overhangs get cut down to grade
+- One `fill ... air` command per hit, so it lands in one tick and costs nothing
+- `pave: true` in `config.js` lays `paveBlock` (default `smooth_stone`) instead of air
+- The tool also mines at one-hit speed on any block (`minecraft:digger`), so the block you hit pops
+  instantly
 
-It is 4 `fill` commands, so it lands in one tick. Material and dimensions live in `config.js` under
-`tool.road` (`length`, `width`, `height`, `surface`, `bed`, `clearAbove`).
+Config: `tool.road` -> `length` (50), `width` (5), `pave` (false), `paveBlock`, `durabilityPerUse` (1).
 
 ## Void Chest
 

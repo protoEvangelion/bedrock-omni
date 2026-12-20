@@ -93,14 +93,16 @@ export const CONFIG = {
     // length runs from the player along the nearest horizontal axis. Height 5 =
     // 1 bed layer + 1 paved surface + 3 layers cleared above, all centred on
     // the block the player stands on.
+    // One hit cuts 5 wide x 50 long x 1 tall at the Y of the block you hit:
+    // 2 blocks left of you, your column, 2 right, running forward along the
+    // nearest horizontal axis. pave:false leaves level ground (air); set it to
+    // true to lay paveBlock instead.
     road: {
       length: 50,
       width: 5,
-      height: 5,
-      surface: "minecraft:smooth_stone",
-      bed: "minecraft:stone",
       durabilityPerUse: 1,
-      clearAbove: true, // cut hills/stumps down to road level
+      pave: false,
+      paveBlock: "minecraft:smooth_stone",
     },
     areaSize: 5, // 5x5 face, oriented by where you are looking
     maxBlocks: 64, // hard cap on blocks removed by one swing

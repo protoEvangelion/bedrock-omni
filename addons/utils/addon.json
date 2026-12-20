@@ -15,7 +15,7 @@
     "punch_mob": "Tow it, punch again to release",
     "mine": "5x5 face with the omnitool, whole tree for logs",
     "use_omnitool": "Right-click = instant 5x5 / whole tree on any block",
-    "use_roadtool": "Lay a flat 5x50 road strip",
+    "use_roadtool": "Hit a block: clears 5x50x1 at that Y level, 2 left + centre + 2 right, 50 forward",
     "engine_switch": "/scriptevent jetpack:off (on / toggle, optional player name)"
   },
   "notes": "Requires Minecraft Bedrock 1.21+ with script module @minecraft/server 2.12.0 (no experiments needed).",
