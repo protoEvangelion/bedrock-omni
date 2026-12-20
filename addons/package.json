@@ -1,0 +1,23 @@
+{
+  "name": "bedrock-addons",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Minecraft Bedrock addon workshop: one folder per addon, each with a double-clickable .mcaddon at its root.",
+  "scripts": {
+    "new": "node tools/new.mjs",
+    "art": "node tools/gen-art.mjs",
+    "validate": "node tools/validate.mjs",
+    "test": "node tests/run.mjs",
+    "bench": "node tests/bench.mjs",
+    "build": "node tools/build.mjs",
+    "apply": "node tools/apply.mjs",
+    "open": "node tools/open.mjs",
+    "ship": "node tools/validate.mjs && node tests/run.mjs && node tools/build.mjs && node tools/apply.mjs",
+    "watch": "node tools/watch.mjs",
+    "bds": "node tools/bds.mjs"
+  },
+  "devDependencies": {
+    "@minecraft/server": "2.12.0"
+  }
+}

@@ -1,0 +1,73 @@
+# AAA Jetpack
+
+Double-click **AAA-Jetpack.mcaddon** to install, then activate **AAA Jetpack BP** in a world's
+Add-ons list (the resource pack comes with it via the dependency). Give yourself the item:
+
+```
+/give @s jetpack:jetpack
+```
+
+Wear it in the **chestplate** slot.
+
+## Controls
+
+| Input | Result |
+| --- | --- |
+| Sprint while moving | ~23 blocks/s along your look direction |
+| Sprint + look up | fast climb (~18 blocks/s) |
+| Sprint + look down | fast dive (~27 blocks/s) |
+| Sprint + jump | extra vertical boost |
+| Sprint on the ground | fast ground dash, no accidental takeoff |
+| No sprint | normal movement, soft hover when airborne |
+| Sneak | engine off, normal walking and falling |
+| Punch a mob | tow it; punch again to release |
+
+The action bar shows `JET [########--] 84% BOOST`, and `>> Cow (6m)` when you are towing something.
+Fuel is unlimited by default (the gauge reads `INF`). To bring the tank back, set
+`fuel.infinite = false` in `bp/scripts/config.js` - you then get about 36 s of boost per tank,
+refilling in about 12 s while standing on the ground. Fall
+damage is ignored while the pack is worn.
+
+## Crafting
+
+```
+I B I
+B E B      I = iron ingot, B = blaze rod, E = elytra
+I I I
+```
+
+## How flight is delivered (read this before "fixing" the shake)
+
+Two paths, picked per player automatically:
+
+1. **Impulse servo (normal).** Every tick the script computes the small nudge needed to reach the
+   wanted velocity and sends it with `player.applyKnockback(...)`. Physics (gravity, drag,
+   collision) stays on the client, so this is the smooth one and it holds altitude well because
+   the target velocity is tiny (`hover.sinkRate`, -0.06 blocks/tick).
+2. **Effect fallback.** On a dedicated server a guest's device owns its own position and may ignore
+   the impulse. When a player keeps falling far below the commanded sink rate for
+   `remote.detectAfterTicks`, that one player is flipped to status effects.
+
+The rule for the fallback is **steady state**: exactly one effect stays applied for the whole
+regime (levitation while climbing, `slow_falling` while hovering, nothing while diving). Never
+add/remove an effect on a duty cycle - the old "pulse levitation every 3 ticks" altitude hold is
+what made the world appear to shift a few pixels 20 times a second. There is no altitude lock in
+the fallback; a drift-free hold is not possible with effects.
+
+`/ability ... mayfly true` would be the ideal lever (native flight, zero jitter) but that command
+**does not exist on BDS 1.26** - verified with the console: `Unknown command: ability`.
+
+## Tweaking
+
+All numbers live in `bp/scripts/config.js`: `boost.speed`, `boost.jumpKick`, `hover.sinkRate`,
+`remote.*`, `fallback.*`, `fuel.*`, `tether.*`. Redeploy to the dedicated server with
+`powershell -File C:\Users\jaycg\bds\sync-addon.ps1` (it stops the server through the control
+panel, mirrors both packs into `worlds/myworld`, rewrites the pack registries, rebuilds the
+`.mcaddon` and restarts).
+
+## Files
+
+- `bp/` behavior pack: item definition, recipe, script logic, manifests
+- `rp/` resource pack: 3D jetpack model, textures, particles, attachable binding
+- `bp/scripts/physics.js` - pure flight/tether math (unit tested, no Minecraft imports)
+- `bp/scripts/main.js` - event wiring and the 20 Hz control loop

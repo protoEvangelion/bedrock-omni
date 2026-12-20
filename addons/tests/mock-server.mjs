@@ -1,0 +1,270 @@
+// Minimal fake of @minecraft/server, just enough surface for the addon.
+// The loader (mock-loader.mjs) redirects the import so the real scripts run
+// unmodified in Node.
+const signals = new Map();
+const handlers = (name) => {
+  if (!signals.has(name)) signals.set(name, []);
+  return signals.get(name);
+};
+
+export const state = {
+  players: [],
+  entities: [],
+  particles: [],
+  sounds: [],
+  effects: [],
+  actionBars: [],
+  messages: [],
+  knockbacks: [],
+  teleports: [],
+  tick: 0,
+  interval: undefined,
+  intervalTicks: 2,
+};
+
+export function emit(name, event) {
+  for (const cb of handlers(name)) cb(event);
+}
+
+export function reset() {
+  state.players.length = 0;
+  state.entities.length = 0;
+  state.particles.length = 0;
+  state.sounds.length = 0;
+  state.effects.length = 0;
+  state.actionBars.length = 0;
+  state.messages.length = 0;
+  state.knockbacks.length = 0;
+  state.teleports.length = 0;
+  state.tick = 0;
+}
+
+export const EquipmentSlot = {
+  Head: "Head",
+  Chest: "Chest",
+  Legs: "Legs",
+  Feet: "Feet",
+  Mainhand: "Mainhand",
+  Offhand: "Offhand",
+};
+
+export const EntityDamageCause = {
+  fall: "fall",
+  entityAttack: "entityAttack",
+  suicide: "suicide",
+};
+
+function makeDimension(id) {
+  return {
+    id,
+    spawnParticle: (name, loc) => state.particles.push({ name, loc: { ...loc } }),
+  };
+}
+
+export class MockPlayer {
+  constructor(options = {}) {
+    this.id = options.id ?? `player-${Math.random().toString(36).slice(2, 10)}`;
+    this.name = options.name ?? "Tester";
+    this.typeId = "minecraft:player";
+    this.location = { x: 0, y: options.y ?? 100, z: 0 };
+    this.velocity = { x: 0, y: 0, z: 0 };
+    this.rotation = { x: 0, y: 0 }; // pitch (positive = down), yaw degrees
+    this.isSprinting = false;
+    this.isJumping = false;
+    this.isSneaking = false;
+    this.isGliding = false;
+    this.isFlying = false;
+    this.isOnGround = false;
+    this.props = new Map();
+    this.equipment = new Map();
+    this.effects = new Map();
+    this.levitation = 0;
+    this.slowFalling = false;
+    this.ignoreKnockback = false;
+    this.dimension = makeDimension("minecraft:overworld");
+    this.onScreenDisplay = {
+      setActionBar: (text) => state.actionBars.push(text),
+      setTitle: () => {},
+    };
+  }
+
+  equipJetpack() {
+    this.equipment.set(EquipmentSlot.Chest, { typeId: "jetpack:jetpack", amount: 1 });
+  }
+
+  getComponent(id) {
+    if (id !== "minecraft:equippable") return undefined;
+    return {
+      getEquipment: (slot) => this.equipment.get(slot),
+      setEquipment: (slot, item) => this.equipment.set(slot, item),
+    };
+  }
+
+  getVelocity() {
+    return { ...this.velocity };
+  }
+
+  getRotation() {
+    return { ...this.rotation };
+  }
+
+  getViewDirection() {
+    const pitch = (this.rotation.x * Math.PI) / 180;
+    const yaw = (this.rotation.y * Math.PI) / 180;
+    return {
+      x: -Math.sin(yaw) * Math.cos(pitch),
+      y: -Math.sin(pitch),
+      z: Math.cos(yaw) * Math.cos(pitch),
+    };
+  }
+
+  setLook(yawDeg, pitchDeg) {
+    this.rotation.y = yawDeg;
+    this.rotation.x = pitchDeg;
+  }
+
+  applyKnockback(horizontal, vertical) {
+    if (!horizontal || typeof horizontal.x !== "number") {
+      throw new Error("applyKnockback expects a VectorXZ object");
+    }
+    state.knockbacks.push({ id: this.id, horizontal: { ...horizontal }, vertical });
+    // A remote client owns its own movement: the impulse is simply ignored,
+    // which is what happens on a real console guest.
+    if (this.ignoreKnockback) return;
+    this.velocity.x += horizontal.x;
+    this.velocity.z += horizontal.z;
+    this.velocity.y += vertical;
+  }
+
+  addEffect(effectType, duration, options = {}) {
+    const id = typeof effectType === "string" ? effectType : effectType?.id;
+    state.effects.push({ id, duration, amplifier: options.amplifier ?? 0, entity: this.id });
+    this.effects.set(id, { duration, amplifier: options.amplifier ?? 0 });
+    // levitation / slow_falling change how the body moves next ticks
+    this.applyEffectPhysics();
+    return { type: { id }, duration, amplifier: options.amplifier ?? 0 };
+  }
+
+  removeEffect(effectType) {
+    const id = typeof effectType === "string" ? effectType : effectType?.id;
+    const had = this.effects.delete(id);
+    this.applyEffectPhysics();
+    return had;
+  }
+
+  getEffect(effectType) {
+    const id = typeof effectType === "string" ? effectType : effectType?.id;
+    return this.effects.get(id);
+  }
+
+  applyEffectPhysics() {
+    // Mirrors vanilla: levitation adds upward velocity, slow_falling caps descent.
+    this.levitation = this.effects.has("levitation")
+      ? 0.05 * ((this.effects.get("levitation").amplifier ?? 0) + 1)
+      : 0;
+    this.slowFalling = this.effects.has("slow_falling");
+  }
+
+  playSound(id, options) {
+    state.sounds.push({ id, options });
+  }
+
+  getDynamicProperty(key) {
+    return this.props.get(key);
+  }
+
+  setDynamicProperty(key, value) {
+    if (value === undefined) this.props.delete(key);
+    else this.props.set(key, value);
+  }
+
+  sendMessage(text) {
+    state.messages.push(text);
+  }
+}
+
+export class MockMob {
+  constructor(typeId, location, options = {}) {
+    this.id = options.id ?? `mob-${Math.random().toString(36).slice(2, 10)}`;
+    this.typeId = typeId;
+    this.nameTag = options.nameTag ?? "";
+    this.location = { ...location };
+    this.velocity = { x: 0, y: 0, z: 0 };
+    this.isValid = true;
+    this.props = new Map();
+    this.dimension = makeDimension("minecraft:overworld");
+  }
+
+  getComponent() {
+    return undefined;
+  }
+
+  teleport(location, options) {
+    this.location = { ...location };
+    state.teleports.push({ id: this.id, location: { ...location }, options });
+  }
+
+  getDynamicProperty(key) {
+    return this.props.get(key);
+  }
+
+  setDynamicProperty(key, value) {
+    if (value === undefined) this.props.delete(key);
+    else this.props.set(key, value);
+  }
+}
+
+export const world = {
+  getAllPlayers: () => state.players,
+  getEntity: (id) => [...state.players, ...state.entities].find((e) => e.id === id),
+  sendMessage: () => {},
+  beforeEvents: {
+    entityHurt: { subscribe: (cb) => (handlers("before:entityHurt").push(cb), cb), unsubscribe() {} },
+  },
+  afterEvents: {
+    entityHitEntity: { subscribe: (cb) => (handlers("after:entityHitEntity").push(cb), cb), unsubscribe() {} },
+    entityDie: { subscribe: (cb) => (handlers("after:entityDie").push(cb), cb), unsubscribe() {} },
+    playerLeave: { subscribe: (cb) => (handlers("after:playerLeave").push(cb), cb), unsubscribe() {} },
+    playerSpawn: { subscribe: (cb) => (handlers("after:playerSpawn").push(cb), cb), unsubscribe() {} },
+    itemUse: { subscribe: (cb) => (handlers("after:itemUse").push(cb), cb), unsubscribe() {} },
+  },
+};
+
+export const system = {
+  runInterval: (cb, ticks) => {
+    state.interval = cb;
+    state.intervalTicks = ticks ?? 1;
+    return 1;
+  },
+  run: (cb) => {
+    cb();
+    return 1;
+  },
+  runTimeout: () => 1,
+  clearRun: () => {},
+};
+
+// --- tiny physics sandbox ---------------------------------------------------
+export function advance(ticks) {
+  for (let i = 0; i < ticks; i++) {
+    state.tick++;
+    if (state.interval && state.tick % state.intervalTicks === 0) state.interval();
+    for (const player of state.players) {
+      player.velocity.x *= 0.91;
+      player.velocity.z *= 0.91;
+      player.velocity.y = Math.max(-3.9, (player.velocity.y - 0.08) * 0.98);
+      if (player.levitation > 0) player.velocity.y = Math.min(3.0, player.velocity.y + player.levitation);
+      if (player.slowFalling && player.velocity.y < -0.2) player.velocity.y = -0.2;
+      player.location.x += player.velocity.x;
+      player.location.y += player.velocity.y;
+      player.location.z += player.velocity.z;
+      if (player.location.y <= 0) {
+        player.location.y = 0;
+        player.velocity.y = 0;
+        player.isOnGround = true;
+      } else {
+        player.isOnGround = false;
+      }
+    }
+  }
+}

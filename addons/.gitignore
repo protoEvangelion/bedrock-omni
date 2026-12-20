@@ -1,0 +1,4 @@
+node_modules/
+*.mcaddon
+*.log
+.DS_Store
