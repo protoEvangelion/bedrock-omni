@@ -214,6 +214,26 @@ export function tickFlight(player) {
   else l.groundTicks = Math.max(0, l.groundTicks - 1);
   const grounded = state.onGround || l.groundTicks > 0;
 
+  // --- disarm on the ground -------------------------------------------------
+  // Grounded with neither sprint nor jump held = the player is just walking
+  // around. Behave like a backpack: no thrust, no effects, no altitude lock and
+  // no fuel bookkeeping, so there is nothing that can nudge the player up.
+  if (CONFIG.hover.disarmWhenGrounded !== false && grounded && !state.sprinting && !state.jumping) {
+    releaseEffects(player);
+    l.anchorY = null;
+    l.hoverTicks = 0;
+    if (r.thrusting) {
+      try {
+        player.playSound("fire.ignite", { volume: 0.2, pitch: 0.7 });
+      } catch {
+        /* ignore */
+      }
+    }
+    r.thrusting = false;
+    r.mode = MODE.IDLE;
+    return { equipped: true, mode: MODE.IDLE, fuel: state.fuel, remote: l.remote, disarmed: true };
+  }
+
   const cmd = computeFlight({ ...state, onGround: grounded }, CONFIG);
 
   // --- guest detection -----------------------------------------------------

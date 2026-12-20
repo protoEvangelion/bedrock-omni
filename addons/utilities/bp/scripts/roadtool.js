@@ -1,4 +1,4 @@
-import { EquipmentSlot, world } from "@minecraft/server";
+import { EquipmentSlot, system, world } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
@@ -35,7 +35,12 @@ function fillReplace(dimension, a, b, block, replaced) {
   try {
     dimension.runCommand(`fill ${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z} ${block} replace ${replaced}`);
     return true;
-  } catch {
+  } catch (err) {
+    try {
+      console.warn(`[roadtool] fill-replace failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
     return false;
   }
 }
@@ -124,12 +129,33 @@ export function buildRoad(player) {
   }
 }
 
+// One use can raise several interaction events in the same tick, and the
+// isFirstEvent flag is not reliable on the AFTER event, so debounce by tick.
+const lastUseTick = new Map();
+
+function firstUseThisTick(player) {
+  const tick = system.currentTick;
+  if (lastUseTick.get(player.id) === tick) return false;
+  lastUseTick.set(player.id, tick);
+  return true;
+}
+
 export function initRoadTool() {
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
     try {
-      if (!event.isFirstEvent) return;
       if (event.itemStack?.typeId !== IDS.roadTool) return;
-      buildRoad(event.player);
+      const player = event.player;
+      if (!player) return;
+      if (!firstUseThisTick(player)) return;
+      buildRoad(player);
+      try {
+        console.log(
+          `[roadtool] ${player.name} laid ${CONFIG.tool.road.width}x${CONFIG.tool.road.length} at ` +
+            `${Math.floor(player.location.x)},${Math.floor(player.location.y)},${Math.floor(player.location.z)}`,
+        );
+      } catch {
+        /* ignore */
+      }
     } catch (err) {
       try {
         console.warn(`[roadtool] failed: ${err}`);

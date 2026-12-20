@@ -34,6 +34,12 @@ export const CONFIG = {
     // player a few pixels, which reads as "the pack hovers me on the ground".
     // Stay treated-as-grounded for this many ticks after the last real contact.
     groundLatchTicks: 3,
+
+    // Standing still (or walking) on solid ground with no sprint and no jump
+    // means no intent to fly: the engine is fully disarmed - no impulses, no
+    // effects, no fuel drain, nothing that can lift the player. Sprinting or
+    // jumping arms it on the same tick.
+    disarmWhenGrounded: true,
   },
 
   boost: {
