@@ -1,14 +1,52 @@
-import { EntityDamageCause, system, world } from "@minecraft/server";
-import { CONFIG } from "./config.js";
+import { EntityDamageCause, ItemStack, system, world } from "@minecraft/server";
+import { CONFIG, IDS } from "./config.js";
 import { clearRuntime, isEngineOn, isWearingJetpack, releaseEffects, setEngine, tickFlight } from "./flight.js";
 import { renderHud } from "./hud.js";
 import { grabOrRelease, releaseTether, tickTether } from "./tether.js";
 import { initOmnitool } from "./mining.js";
 import { initRoadTool } from "./roadtool.js";
+import { initVoidChest } from "./voidchest.js";
 
-// Both tools work off events, so they only need subscribing.
+// All of these work off events, so they only need subscribing.
 initOmnitool();
 initRoadTool();
+initVoidChest();
+
+// ---------------------------------------------------------------------------
+// The item identifiers moved from `jetpack:` to `utils:`. Swap any old jetpack
+// in a joining player's inventory so their gear keeps working.
+// ---------------------------------------------------------------------------
+function migrateLegacyJetpack(player) {
+  try {
+    const inventory = player.getComponent("minecraft:inventory")?.container;
+    if (!inventory) return;
+    let migrated = 0;
+    for (let slot = 0; slot < inventory.size; slot++) {
+      const item = inventory.getItem(slot);
+      if (item?.typeId !== IDS.legacyItem) continue;
+      const replacement = new ItemStack(IDS.item, 1);
+      const oldDurability = item.getComponent("minecraft:durability");
+      const newDurability = replacement.getComponent("minecraft:durability");
+      if (oldDurability && newDurability && oldDurability.maxDurability > 0) {
+        const worn = oldDurability.damage / oldDurability.maxDurability;
+        newDurability.damage = Math.floor(worn * newDurability.maxDurability);
+      }
+      inventory.setItem(slot, replacement);
+      migrated++;
+    }
+    if (migrated > 0) console.log(`[utils] migrated ${migrated} legacy jetpack item(s) for ${player.name}`);
+  } catch {
+    /* ignore */
+  }
+}
+
+world.afterEvents.playerSpawn.subscribe((event) => {
+  try {
+    if (event.initialSpawn) migrateLegacyJetpack(event.player);
+  } catch {
+    /* ignore */
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Engine switch. There is no chat event in this API version, so the toggle is

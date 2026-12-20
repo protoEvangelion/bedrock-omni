@@ -43,7 +43,7 @@ export function isWearingJetpack(player) {
     const equippable = player.getComponent("minecraft:equippable");
     if (!equippable) return false;
     const chest = equippable.getEquipment(EquipmentSlot.Chest);
-    return !!chest && chest.typeId === IDS.item;
+    return !!chest && (chest.typeId === IDS.item || chest.typeId === IDS.legacyItem);
   } catch {
     return false;
   }

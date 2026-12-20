@@ -1,12 +1,21 @@
-# AAA Utilities
+# AAA Utils
 
-Two things live in this pack: the **Aether MK2 jetpack** and the **Aether Omnitool**.
+One pack, four things, all in the `utils:` namespace:
+
+| Item | Id |
+| --- | --- |
+| Aether MK2 jetpack | `utils:jetpack` |
+| Aether Omnitool | `utils:omnitool` |
+| Road Tool | `utils:roadtool` |
+| Void Chest | `utils:voidchest` |
+
+Old `jetpack:jetpack` items are migrated to `utils:jetpack` automatically when a player joins.
 
 Double-click **AAA-Jetpack.mcaddon** to install, then activate **AAA Jetpack BP** in a world's
 Add-ons list (the resource pack comes with it via the dependency). Give yourself the item:
 
 ```
-/give @s jetpack:jetpack
+/give @s utils:jetpack
 ```
 
 Wear it in the **chestplate** slot.
@@ -81,6 +90,18 @@ and running along the nearest horizontal axis to where you look.
 
 It is 4 `fill` commands, so it lands in one tick. Material and dimensions live in `config.js` under
 `tool.road` (`length`, `width`, `height`, `surface`, `bed`, `clearAbove`).
+
+## Void Chest
+
+A dark purple block that eats dropped items. Place it, throw items at it, they are gone -
+`random.pop` plus a puff of end-chest particles for feedback.
+
+Why not a real container: in this game build a **custom block cannot have storage**. Adding
+`minecraft:inventory` to the block JSON fails with
+`child 'minecraft:inventory' not valid here` (it is an entity component), and there is no event for
+"item inserted into container". So the chest is a proximity vacuum instead: every 5 ticks it removes
+`minecraft:item` entities within 1.4 blocks of each tracked chest. Chest positions are stored in the
+world dynamic property `ut_voidchests`, so they survive restarts.
 
 ## Crafting
 

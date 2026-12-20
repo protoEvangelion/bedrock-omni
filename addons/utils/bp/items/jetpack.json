@@ -2,7 +2,7 @@
   "format_version": "1.21.10",
   "minecraft:item": {
     "description": {
-      "identifier": "jetpack:jetpack",
+      "identifier": "utils:jetpack",
       "menu_category": {
         "category": "equipment",
         "group": "minecraft:itemGroup.name.chestplate"

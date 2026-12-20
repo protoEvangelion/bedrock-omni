@@ -1,0 +1,1 @@
+{"format_version":"1.20.10","minecraft:recipe_shaped":{"description":{"identifier":"utils:roadtool_craft"},"tags":["crafting_table"],"pattern":["GGG","ISI"," S "],"key":{"G":{"item":"minecraft:gravel"},"I":{"item":"minecraft:iron_ingot"},"S":{"item":"minecraft:stick"}},"unlock":[{"item":"minecraft:gravel"}],"result":{"item":"utils:roadtool","count":1}}}

@@ -1,12 +1,12 @@
 {
-  "id": "utilities",
-  "name": "AAA Utilities",
-  "version": "1.2.0",
-  "description": "Aether MK2 jetpack, Aether Omnitool (5x5 mining, tree felling) and Road Tool (5x50 flat strip).",
+  "id": "utils",
+  "name": "AAA Utils",
+  "version": "1.4.0",
+  "description": "Aether MK2 jetpack, Aether Omnitool (5x5 mining, tree felling), Road Tool and Void Chest. All items live in the utils: namespace.",
   "author": "daisy",
   "packs": {
-    "bp": { "folder": "bp", "label": "AAA Utilities BP" },
-    "rp": { "folder": "rp", "label": "AAA Utilities RP" }
+    "bp": { "folder": "bp", "label": "AAA Utils BP" },
+    "rp": { "folder": "rp", "label": "AAA Utils RP" }
   },
   "controls": {
     "sprint": "Fast flight along look direction (look up = climb, down = dive)",
@@ -14,9 +14,10 @@
     "sneak": "Cut thrust / precision mode for the omnitool",
     "punch_mob": "Tow it, punch again to release",
     "mine": "5x5 face with the omnitool, whole tree for logs",
+    "use_omnitool": "Right-click = instant 5x5 / whole tree on any block",
     "use_roadtool": "Lay a flat 5x50 road strip",
     "engine_switch": "/scriptevent jetpack:off (on / toggle, optional player name)"
   },
   "notes": "Requires Minecraft Bedrock 1.21+ with script module @minecraft/server 2.12.0 (no experiments needed).",
-  "file": "AAA-Utilities"
+  "file": "AAA-Utils"
 }

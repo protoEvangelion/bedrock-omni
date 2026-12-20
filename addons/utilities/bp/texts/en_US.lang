@@ -1,5 +1,0 @@
-pack.name=AAA Utilities BP
-pack.description=AAA Utilities v1.3.0 - jetpack + omnitool + road tool
-item.jetpack:jetpack=Jetpack (Aether MK2)
-item.utilities:omnitool=Aether Omnitool
-item.utilities:roadtool=Road Tool (Aether)

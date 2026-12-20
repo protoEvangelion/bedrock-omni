@@ -123,9 +123,12 @@ export const CONFIG = {
 };
 
 export const IDS = {
-  item: "jetpack:jetpack",
-  omnitool: "utilities:omnitool",
-  roadTool: "utilities:roadtool",
+  item: "utils:jetpack",
+  omnitool: "utils:omnitool",
+  roadTool: "utils:roadtool",
+  voidChest: "utils:voidchest",
+  // Items made before the utils: rename still fly, and get migrated on spawn.
+  legacyItem: "jetpack:jetpack",
   // Per-player on/off switch for the whole engine.
   onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",
