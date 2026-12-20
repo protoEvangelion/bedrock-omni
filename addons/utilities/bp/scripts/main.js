@@ -3,9 +3,27 @@ import { CONFIG } from "./config.js";
 import { clearRuntime, isWearingJetpack, releaseEffects, tickFlight } from "./flight.js";
 import { renderHud } from "./hud.js";
 import { grabOrRelease, releaseTether, tickTether } from "./tether.js";
+import { initOmnitool } from "./mining.js";
+
+// The omnitool works off a block-break event, so it only needs subscribing.
+initOmnitool();
 
 // Proves at boot that the pack loaded and which flight model is active.
 console.log("[jetpack] scripts loaded: impulse servo + steady effect fallback");
+
+// The omnitool removes extra blocks with `setblock ... destroy`, which needs
+// script commands to be allowed. Say so out loud at boot instead of failing
+// silently the first time a player mines.
+// Must wait for a tick: module top level runs in early execution, where world
+// access is not allowed yet (subscriptions are, world.getDimension is not).
+system.run(() => {
+  try {
+    const probe = world.getDimension("overworld").runCommand("time query gametime");
+    console.log(`[omnitool] script commands ok (probe ${probe?.successCount})`);
+  } catch (err) {
+    console.warn(`[omnitool] script commands unavailable: ${err}`);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // 1. Control loop: 10 Hz flight update + HUD for every equipped player.

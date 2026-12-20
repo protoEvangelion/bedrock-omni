@@ -66,6 +66,20 @@ export const CONFIG = {
     refreshTicks: 40, // re-apply interval for the steady effects
   },
 
+  // Aether Omnitool: 5x5 face mining, whole-tree felling, one-hit dig speed on
+  // every block (the speed itself comes from the item JSON's digger component).
+  tool: {
+    areaSize: 5, // 5x5 face, oriented by where you are looking
+    maxBlocks: 64, // hard cap on blocks removed by one swing
+    fellTrees: true, // logs trigger a whole-tree fell instead of the 5x5
+    durabilityPerBlock: 1, // durability cost of each extra block
+    treeLimits: {
+      maxLogs: 400, // stop after this many logs (giant custom trees)
+      maxLeaves: 900, // canopy cap, so a leaf maze cannot run away
+      stripLeaves: true, // fell the canopy too, not just the trunk
+    },
+  },
+
   tether: {
     distance: 2.6, // how far behind the player the mob is towed
     height: 1.1,
@@ -77,6 +91,7 @@ export const CONFIG = {
 
 export const IDS = {
   item: "jetpack:jetpack",
+  omnitool: "utilities:omnitool",
   thrusterParticle: "jetpack:thruster",
   boostParticle: "jetpack:boost",
   tetherParticle: "jetpack:tether",

@@ -94,6 +94,8 @@ function onboard(player) {
         `${S}7- Sprint while moving: fast flight along your look direction`,
         `${S}7- Look up to climb, look down to dive, hold jump for a boost`,
         `${S}7- Sneak cuts the engine (normal walking and falling)`,
+        `${S}7- Aether Omnitool: mining cuts a 5x5 face, logs fell the whole tree`,
+        `${S}7- Sneak while mining = precision mode (one block, no area)`,
         `${S}7- Punch a mob to tow it, punch again to drop it`,
       ].join("\n"),
     );

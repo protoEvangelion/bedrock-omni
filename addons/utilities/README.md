@@ -1,4 +1,6 @@
-# AAA Jetpack
+# AAA Utilities
+
+Two things live in this pack: the **Aether MK2 jetpack** and the **Aether Omnitool**.
 
 Double-click **AAA-Jetpack.mcaddon** to install, then activate **AAA Jetpack BP** in a world's
 Add-ons list (the resource pack comes with it via the dependency). Give yourself the item:
@@ -28,12 +30,44 @@ Fuel is unlimited by default (the gauge reads `INF`). To bring the tank back, se
 refilling in about 12 s while standing on the ground. Fall
 damage is ignored while the pack is worn.
 
+## Aether Omnitool
+
+Pickaxe, shovel and axe in one, and every block digs at the same (one hit) speed - the item's
+`minecraft:digger` component covers the stone/metal/wood/dirt/sand/gravel/grass/plant/leaves tag
+families at speed 200, plus explicit obsidian/ancient debris entries at 600.
+
+| Input | Result |
+| --- | --- |
+| Mine a block | the **5x5 face** around it is removed too, oriented by where you look |
+| Mine the block above your head (look up) | a horizontal 5x5 square |
+| Mine a log | the **whole tree** is felled: connected logs plus the canopy touching them |
+| Sneak while mining | precision mode: one block only, no area, no felling |
+
+How it works: the block you hit is broken by vanilla mining, then the script removes the rest with
+`setblock <x> <y> <z> air destroy`, which drops loot through the normal loot tables (cobblestone from
+stone, saplings from leaves, and so on) - no manual item spawning. Protected blocks (bedrock,
+barrier, command/structure blocks, portals, border blocks) are never touched, and air/liquid is
+skipped. Each extra block costs 1 durability; at 0 the tool breaks like any other item.
+
+Caps live in `bp/scripts/config.js` under `tool.*`: `areaSize` (5), `maxBlocks` (64),
+`fellTrees`, `treeLimits.maxLogs` (400), `treeLimits.maxLeaves` (900), `durabilityPerBlock` (1).
+
 ## Crafting
+
+Jetpack:
 
 ```
 I B I
 B E B      I = iron ingot, B = blaze rod, E = elytra
 I I I
+```
+
+Omnitool:
+
+```
+D N D
+I S I      D = diamond, N = netherite ingot, I = iron ingot, S = stick
+. S .
 ```
 
 ## How flight is delivered (read this before "fixing" the shake)
