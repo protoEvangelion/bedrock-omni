@@ -40,6 +40,11 @@ export const CONFIG = {
     // effects, no fuel drain, nothing that can lift the player. Sprinting or
     // jumping arms it on the same tick.
     disarmWhenGrounded: true,
+
+    // Cancel gravity every tick instead of only while falling. Without this the
+    // servo fights gravity in a one-tick-on/one-tick-off limit cycle, which is
+    // what made blocks appear to shift up and down while hovering (and flying).
+    gravityFeedForward: true,
   },
 
   boost: {

@@ -49,9 +49,18 @@ export function computeFlight(state, cfg) {
     // movement stays exactly as fast as vanilla walking.
     const hp = cfg.hover;
     const errY = hp.sinkRate - v.y;
-    // Gravity feed-forward only while actually falling. Adding it at rest makes
-    // the servo target a positive velocity, which nudged a walking player up.
-    const feed = v.y < -0.05 ? GRAVITY_PER_TICK * cfg.tickInterval : 0;
+    // Gravity feed-forward. It has to be there EVERY tick while airborne, not
+    // only when already falling: gating it creates a limit cycle - gravity wins
+    // one tick (v.y = -0.08), the servo over-corrects the next, and the camera
+    // rides that 20 Hz up/down ripple. With a constant +gravity term the net
+    // force is ~0 at v.y = 0, so the altitude is dead still.
+    const falling = v.y < -0.05;
+    const feed =
+      cfg.hover.gravityFeedForward === false
+        ? falling
+          ? GRAVITY_PER_TICK * cfg.tickInterval
+          : 0
+        : GRAVITY_PER_TICK * cfg.tickInterval;
     const vertical = clamp(errY * hp.gain + feed, -hp.maxImpulse, hp.maxImpulse);
     return {
       mode: MODE.HOVER,
