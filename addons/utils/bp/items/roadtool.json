@@ -2,7 +2,7 @@
   "format_version": "1.21.10",
   "minecraft:item": {
     "description": {
-      "identifier": "utilities:roadtool",
+      "identifier": "utils:roadtool",
       "menu_category": {
         "category": "equipment",
         "group": "minecraft:itemGroup.name.shovel"
