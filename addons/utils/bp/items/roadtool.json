@@ -17,6 +17,22 @@
       "minecraft:durability": { "max_durability": 20000 },
       "minecraft:repairable": {
         "repair_items": [{ "items": ["minecraft:diamond"], "repair_amount": 5000 }]
+      },
+      "minecraft:digger": {
+        "use_efficiency": true,
+        "destroy_speeds": [
+          {
+            "block": {
+              "tags": "q.any_tag('stone', 'metal', 'wood', 'log', 'planks', 'dirt', 'sand', 'gravel', 'grass', 'plant', 'leaves', 'snow', 'ice', 'stone_pick_diggable', 'iron_pick_diggable', 'diamond_pick_diggable', 'gold_pick_diggable', 'netherite_pick_diggable', 'wood_pick_diggable', 'stone_tool_material', 'wood_tool_material', 'gold_tool_material', 'iron_tool_material', 'diamond_tool_material', 'netherite_tool_material')"
+            },
+            "speed": 200
+          },
+          { "block": "minecraft:obsidian", "speed": 600 },
+          { "block": "minecraft:crying_obsidian", "speed": 600 },
+          { "block": "minecraft:ancient_debris", "speed": 600 },
+          { "block": "minecraft:netherite_block", "speed": 600 },
+          { "block": "minecraft:reinforced_deepslate", "speed": 600 }
+        ]
       }
     }
   }

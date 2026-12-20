@@ -2,14 +2,15 @@ import { EquipmentSlot, system, world } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
-// Road Tool: one right-click lays a flat strip, 5 wide x 50 long x 5 tall,
-// running from the player along the nearest horizontal axis.
+// Road Tool: cut a flat strip at the level of the block you hit.
 //
-// The whole thing is 4 `fill` commands per slice group because the strip is
-// axis aligned after snapping - no per-block loop, so it costs one tick.
-//   surface level   : paved with the surface block (fills trenches, levels bumps)
-//   one layer below : hole filler only (replace air/water), so we do not eat ore
-//   3 layers above  : air, so hills, stumps and overhangs get cut down to grade
+//   5 wide x 50 long x 1 tall, at the Y of the block you broke: 2 blocks to the
+//   left of you, your column, 2 to the right, and 50 blocks forward along the
+//   nearest horizontal axis you are facing.
+//
+// One `fill ... air` command does the whole strip, so it lands in a single tick.
+// Both left-click (break) and right-click (use) trigger it; sneak disables it so
+// you can still mine normally with the tool in hand.
 // ---------------------------------------------------------------------------
 
 function snapAxis(view) {
@@ -17,38 +18,26 @@ function snapAxis(view) {
   return { x: 0, z: view.z >= 0 ? 1 : -1 };
 }
 
-function fill(dimension, a, b, block) {
+function gameMode(player) {
   try {
-    dimension.runCommand(`fill ${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z} ${block}`);
-    return true;
-  } catch (err) {
-    try {
-      console.warn(`[roadtool] fill failed: ${err}`);
-    } catch {
-      /* ignore */
-    }
-    return false;
+    return typeof player.getGameMode === "function" ? player.getGameMode() : player.gameMode;
+  } catch {
+    return "survival";
   }
 }
 
-function fillReplace(dimension, a, b, block, replaced) {
-  try {
-    dimension.runCommand(`fill ${a.x} ${a.y} ${a.z} ${b.x} ${b.y} ${b.z} ${block} replace ${replaced}`);
-    return true;
-  } catch (err) {
-    try {
-      console.warn(`[roadtool] fill-replace failed: ${err}`);
-    } catch {
-      /* ignore */
-    }
-    return false;
-  }
+// Interaction and break can both fire for one action, so debounce by tick.
+const lastUseTick = new Map();
+function firstThisTick(player) {
+  const tick = system.currentTick;
+  if (lastUseTick.get(player.id) === tick) return false;
+  lastUseTick.set(player.id, tick);
+  return true;
 }
 
 function wear(player) {
+  if (gameMode(player) === "creative") return;
   try {
-    const gamemode = typeof player.getGameMode === "function" ? player.getGameMode() : player.gameMode;
-    if (gamemode === "creative") return;
     const equippable = player.getComponent("minecraft:equippable");
     if (!equippable) return;
     const held = equippable.getEquipment(EquipmentSlot.Mainhand);
@@ -72,93 +61,93 @@ function wear(player) {
   }
 }
 
-export function buildRoad(player) {
+/**
+ * Clear the strip. `levelY` is the Y of the block that was hit, so the grade is
+ * whatever layer you are standing on / pointing at.
+ */
+export function cutStrip(player, levelY) {
   const rd = CONFIG.tool.road;
   const dir = snapAxis(player.getViewDirection());
   const perp = { x: -dir.z, z: dir.x };
   const half = Math.floor(rd.width / 2);
+  const level = Math.floor(levelY);
 
   const px = Math.floor(player.location.x);
   const pz = Math.floor(player.location.z);
-  // Grade = the top of the block the player is standing on.
-  const surfaceY = Math.floor(player.location.y) - 1;
-
-  const startX = px;
-  const startZ = pz;
   const endX = px + dir.x * (rd.length - 1);
   const endZ = pz + dir.z * (rd.length - 1);
 
-  const a = { x: startX + perp.x * -half, z: startZ + perp.z * -half };
-  const b = { x: endX + perp.x * half, z: endZ + perp.z * half };
+  // Corners of the slab: start - half width, to end + half width, one Y layer.
+  const x1 = px + perp.x * -half;
+  const z1 = pz + perp.z * -half;
+  const x2 = endX + perp.x * half;
+  const z2 = endZ + perp.z * half;
 
-  const dimension = player.dimension;
-
-  // 1 + 2: pave the surface, then plug holes one layer down.
-  fill(dimension, { x: a.x, y: surfaceY, z: a.z }, { x: b.x, y: surfaceY, z: b.z }, rd.surface);
-  fillReplace(
-    dimension,
-    { x: a.x, y: surfaceY - 1, z: a.z },
-    { x: b.x, y: surfaceY - 1, z: b.z },
-    rd.bed,
-    "minecraft:air",
-  );
-  fillReplace(
-    dimension,
-    { x: a.x, y: surfaceY - 1, z: a.z },
-    { x: b.x, y: surfaceY - 1, z: b.z },
-    rd.bed,
-    "minecraft:water",
-  );
-
-  // 3: cut everything above grade (height - 2 = 3 layers for height 5).
-  const clearTop = surfaceY + (rd.height - 2);
-  if (rd.clearAbove && clearTop > surfaceY) {
-    fill(
-      dimension,
-      { x: a.x, y: surfaceY + 1, z: a.z },
-      { x: b.x, y: clearTop, z: b.z },
-      "minecraft:air",
-    );
-  }
-
-  wear(player);
+  const block = rd.pave ? rd.paveBlock : "minecraft:air";
+  let ok = false;
   try {
-    player.playSound("dig.stone", { volume: 0.7, pitch: 0.8 });
-  } catch {
-    /* ignore */
+    player.dimension.runCommand(`fill ${x1} ${level} ${z1} ${x2} ${level} ${z2} ${block}`);
+    ok = true;
+  } catch (err) {
+    try {
+      console.warn(`[roadtool] fill failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
   }
+
+  if (ok) {
+    wear(player);
+    try {
+      player.playSound(rd.pave ? "dig.stone" : "random.grass_break", { volume: 0.6, pitch: 0.9 });
+    } catch {
+      /* ignore */
+    }
+    try {
+      console.log(
+        `[roadtool] ${player.name} cut ${rd.width}x${rd.length} at y=${level} from ${px},${pz} facing ${dir.x},${dir.z}`,
+      );
+    } catch {
+      /* ignore */
+    }
+  }
+  return ok;
 }
 
-// One use can raise several interaction events in the same tick, and the
-// isFirstEvent flag is not reliable on the AFTER event, so debounce by tick.
-const lastUseTick = new Map();
-
-function firstUseThisTick(player) {
-  const tick = system.currentTick;
-  if (lastUseTick.get(player.id) === tick) return false;
-  lastUseTick.set(player.id, tick);
-  return true;
+function isRoadTool(item) {
+  return item?.typeId === IDS.roadTool;
 }
 
 export function initRoadTool() {
-  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+  // Left-click: break a block with the tool in hand.
+  world.afterEvents.playerBreakBlock.subscribe((event) => {
     try {
-      if (event.itemStack?.typeId !== IDS.roadTool) return;
       const player = event.player;
-      if (!player) return;
-      if (!firstUseThisTick(player)) return;
-      buildRoad(player);
+      if (!player || player.isSneaking) return;
+      const held = event.itemStackBeforeBreak ?? event.itemStackAfterBreak;
+      if (!isRoadTool(held)) return;
+      if (!firstThisTick(player)) return;
+      cutStrip(player, event.block.y);
+    } catch (err) {
       try {
-        console.log(
-          `[roadtool] ${player.name} laid ${CONFIG.tool.road.width}x${CONFIG.tool.road.length} at ` +
-            `${Math.floor(player.location.x)},${Math.floor(player.location.y)},${Math.floor(player.location.z)}`,
-        );
+        console.warn(`[roadtool] break handler failed: ${err}`);
       } catch {
         /* ignore */
       }
+    }
+  });
+
+  // Right-click: same strip, anchored on the block you used.
+  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player || player.isSneaking) return;
+      if (!isRoadTool(event.itemStack)) return;
+      if (!firstThisTick(player)) return;
+      cutStrip(player, event.block.y);
     } catch (err) {
       try {
-        console.warn(`[roadtool] failed: ${err}`);
+        console.warn(`[roadtool] use handler failed: ${err}`);
       } catch {
         /* ignore */
       }
