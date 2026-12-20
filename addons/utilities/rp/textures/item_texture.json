@@ -1,9 +1,12 @@
 {
-  "resource_pack_name": "jetpack_assets",
+  "resource_pack_name": "utilities_assets",
   "texture_name": "atlas.items",
   "texture_data": {
     "jetpack": {
       "textures": "textures/items/jetpack"
+    },
+    "omnitool": {
+      "textures": "textures/items/omnitool"
     }
   }
 }

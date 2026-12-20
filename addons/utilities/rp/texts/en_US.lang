@@ -1,0 +1,4 @@
+pack.name=AAA Utilities RP
+pack.description=AAA Utilities assets - jetpack model, omnitool icon, particles
+item.jetpack:jetpack=Jetpack (Aether MK2)
+item.utilities:omnitool=Aether Omnitool

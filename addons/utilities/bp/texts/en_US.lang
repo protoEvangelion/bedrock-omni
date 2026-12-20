@@ -1,0 +1,4 @@
+pack.name=AAA Utilities BP
+pack.description=AAA Utilities v1.1.0 - jetpack + omnitool
+item.jetpack:jetpack=Jetpack (Aether MK2)
+item.utilities:omnitool=Aether Omnitool
