@@ -1,13 +1,17 @@
-import { EquipmentSlot, world } from "@minecraft/server";
+import { EquipmentSlot, system, world } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
 // Aether Omnitool: area mining, tree felling, uniform dig speed.
 //
-// The break itself is the player's (vanilla mining, with the item's digger
-// component making every block roughly one hit). Everything AFTER that is done
-// here: the rest of the 5x5 plane, or the whole tree, is removed with
-// `setblock ... air destroy`, which drops loot exactly like mining does.
+// Two ways to use it:
+//   1. Mine normally. The item's digger component makes every block one hit,
+//      and on break the rest of the 5x5 face (or the whole tree) follows.
+//   2. Right-click a block. That is the guaranteed-instantly path: the block
+//      you clicked plus its 5x5 face / tree go at once, whatever the block is,
+//      independent of the item's dig speed table.
+//
+// Both use `setblock ... air destroy`, so loot comes from the normal tables.
 // ---------------------------------------------------------------------------
 
 // Blocks we never touch. Decking out a nether portal or a command block by
@@ -38,6 +42,16 @@ const isLog = (typeId) => LOG_SUFFIX.test(typeId);
 const isLeaves = (typeId) => typeId.endsWith("_leaves");
 
 const key = (p) => `${p.x},${p.y},${p.z}`;
+
+// Interaction and break events can both fire in the same tick for one action,
+// so anything player-driven is debounced by tick rather than by a flag.
+const lastActionTick = new Map();
+function firstActionThisTick(player) {
+  const tick = system.currentTick;
+  if (lastActionTick.get(player.id) === tick) return false;
+  lastActionTick.set(player.id, tick);
+  return true;
+}
 
 const NEIGHBOURS = [
   [1, 0, 0],
@@ -210,25 +224,18 @@ function wearTool(player, blocks) {
   }
 }
 
-function isOmnitool(item) {
-  return !!item && item.typeId === IDS.omnitool;
-}
-
-export function handleBreak(event) {
-  const player = event.player;
-  if (!player) return;
-  // Sneak = precision mode: dig exactly the one block you hit.
-  if (player.isSneaking) return;
-  if (!isOmnitool(event.itemStackBeforeBreak)) return;
-
-  const dimension = event.dimension;
-  const center = { x: event.block.x, y: event.block.y, z: event.block.z };
-  const brokenId = event.brokenBlockPermutation?.type?.id ?? "";
-
+/**
+ * Remove the 5x5 face (or the whole tree) around `center`. `includeCenter` is
+ * true for the right-click path, where the game has not already removed it.
+ * Returns how many blocks we removed.
+ */
+function mineArea(player, center, typeId, includeCenter) {
+  const dimension = player.dimension;
   let targets = [];
-  if (isLog(brokenId) && CONFIG.tool.fellTrees) {
+
+  if (isLog(typeId) && CONFIG.tool.fellTrees) {
     const tree = collectTree(dimension, center, CONFIG.tool.treeLimits);
-    targets = tree.logs.filter((p) => key(p) !== key(center)).concat(tree.leaves);
+    targets = tree.logs.concat(tree.leaves);
   } else {
     const radius = Math.floor((CONFIG.tool.areaSize - 1) / 2);
     if (radius > 0) {
@@ -236,13 +243,67 @@ export function handleBreak(event) {
     }
   }
 
+  const seen = new Set();
+  const queue = includeCenter ? [center, ...targets] : targets;
   let broken = 0;
-  for (const p of targets) {
+  for (const p of queue) {
+    const k = key(p);
+    if (seen.has(k)) continue;
+    seen.add(k);
     if (!removeable(dimension, p.x, p.y, p.z)) continue;
     if (breakWithDrops(dimension, p.x, p.y, p.z)) broken++;
   }
 
   wearTool(player, broken);
+  return broken;
+}
+
+export function handleBreak(event) {
+  const player = event.player;
+  if (!player) return;
+  // Sneak = precision mode: dig exactly the one block you hit.
+  if (player.isSneaking) return;
+  const held = event.itemStackBeforeBreak ?? event.itemStackAfterBreak;
+  if (held?.typeId !== IDS.omnitool) return;
+  if (!firstActionThisTick(player)) return;
+
+  // The game already removed the centre block, so only the area is ours.
+  const broken = mineArea(
+    player,
+    { x: event.block.x, y: event.block.y, z: event.block.z },
+    event.brokenBlockPermutation?.type?.id ?? "",
+    false,
+  );
+  if (broken > 0) {
+    try {
+      console.log(`[omnitool] ${player.name} mined ${broken} extra blocks`);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/**
+ * Right-click path: instant, works on any block regardless of dig speed. This
+ * is the "make it actually mine" fallback for blocks that are not in any of the
+ * tool's digger tag families.
+ */
+export function handleUse(event) {
+  const player = event.player;
+  if (!player) return;
+  if (event.itemStack?.typeId !== IDS.omnitool) return;
+  if (!firstActionThisTick(player)) return;
+
+  const block = event.block;
+  if (!block) return;
+  if (PROTECTED.has(block.typeId)) return;
+
+  const broken = mineArea(player, { x: block.x, y: block.y, z: block.z }, block.typeId, true);
+  try {
+    console.log(`[omnitool] ${player.name} instant-mined ${broken} blocks at ${block.x},${block.y},${block.z}`);
+  } catch {
+    /* ignore */
+  }
 }
 
 export function initOmnitool() {
@@ -251,6 +312,14 @@ export function initOmnitool() {
       handleBreak(event);
     } catch (err) {
       console.warn(`[omnitool] break handler failed: ${err}`);
+    }
+  });
+
+  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+    try {
+      handleUse(event);
+    } catch (err) {
+      console.warn(`[omnitool] use handler failed: ${err}`);
     }
   });
 }
