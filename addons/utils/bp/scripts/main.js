@@ -15,11 +15,13 @@ import { grabOrRelease, releaseTether, tickTether } from "./tether.js";
 import { initOmnitool } from "./mining.js";
 import { initRoadTool } from "./roadtool.js";
 import { initVoidChest } from "./voidchest.js";
+import { initGun } from "./gun.js";
 
 // All of these work off events, so they only need subscribing.
 initOmnitool();
 initRoadTool();
 initVoidChest();
+initGun();
 
 // ---------------------------------------------------------------------------
 // The item identifiers moved from `jetpack:` to `utils:`. Swap any old jetpack

@@ -91,6 +91,17 @@ export const CONFIG = {
     refreshTicks: 40, // re-apply interval for the steady effects
   },
 
+  // Aether Machine Gun: hitscan burst, no ammo, durability per round.
+  gun: {
+    damagePerRound: 4, // 2 hearts per round
+    roundsPerBurst: 6, // one trigger pull = 6 rounds
+    ticksBetweenRounds: 2, // 10 rounds/second
+    cooldownTicks: 3, // min gap between trigger pulls
+    range: 48,
+    knockback: 0.35,
+    durabilityPerRound: 1,
+  },
+
   // Aether Omnitool: 5x5 face mining, whole-tree felling, one-hit dig speed on
   // every block (the speed itself comes from the item JSON's digger component).
   tool: {
@@ -140,6 +151,7 @@ export const IDS = {
   voidChest: "utils:voidchest",
   // Items made before the utils: rename still fly, and get migrated on spawn.
   legacyItem: "jetpack:jetpack",
+  machineGun: "utils:machinegun",
   // Per-player on/off switch for the whole engine.
   onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",
