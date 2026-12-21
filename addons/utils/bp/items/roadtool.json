@@ -25,13 +25,28 @@
             "block": {
               "tags": "q.any_tag('stone', 'metal', 'wood', 'log', 'planks', 'dirt', 'sand', 'gravel', 'grass', 'plant', 'leaves', 'snow', 'ice', 'stone_pick_diggable', 'iron_pick_diggable', 'diamond_pick_diggable', 'gold_pick_diggable', 'netherite_pick_diggable', 'wood_pick_diggable', 'stone_tool_material', 'wood_tool_material', 'gold_tool_material', 'iron_tool_material', 'diamond_tool_material', 'netherite_tool_material')"
             },
-            "speed": 200
+            "speed": 35
           },
-          { "block": "minecraft:obsidian", "speed": 600 },
-          { "block": "minecraft:crying_obsidian", "speed": 600 },
-          { "block": "minecraft:ancient_debris", "speed": 600 },
-          { "block": "minecraft:netherite_block", "speed": 600 },
-          { "block": "minecraft:reinforced_deepslate", "speed": 600 }
+          { "block": "minecraft:deepslate", "speed": 35 },
+          { "block": "minecraft:cobbled_deepslate", "speed": 35 },
+          { "block": "minecraft:polished_deepslate", "speed": 35 },
+          { "block": "minecraft:chiseled_deepslate", "speed": 35 },
+          { "block": "minecraft:deepslate_bricks", "speed": 35 },
+          { "block": "minecraft:cracked_deepslate_bricks", "speed": 35 },
+          { "block": "minecraft:deepslate_tiles", "speed": 35 },
+          { "block": "minecraft:cracked_deepslate_tiles", "speed": 35 },
+          { "block": "minecraft:cobbled_deepslate_slab", "speed": 35 },
+          { "block": "minecraft:cobbled_deepslate_stairs", "speed": 35 },
+          { "block": "minecraft:cobbled_deepslate_wall", "speed": 35 },
+          { "block": "minecraft:tuff", "speed": 35 },
+          { "block": "minecraft:calcite", "speed": 35 },
+          { "block": "minecraft:dripstone_block", "speed": 35 },
+          { "block": "minecraft:smooth_basalt", "speed": 35 },
+          { "block": "minecraft:obsidian", "speed": 120 },
+          { "block": "minecraft:crying_obsidian", "speed": 120 },
+          { "block": "minecraft:ancient_debris", "speed": 120 },
+          { "block": "minecraft:netherite_block", "speed": 120 },
+          { "block": "minecraft:reinforced_deepslate", "speed": 120 }
         ]
       }
     }
