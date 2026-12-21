@@ -4,8 +4,8 @@ import { register } from "node:module";
 register("./mock-loader.mjs", import.meta.url);
 
 const mock = await import("./mock-server.mjs");
-const { CONFIG } = await import("../jetpack/bp/scripts/config.js");
-await import("../jetpack/bp/scripts/main.js");
+const { CONFIG } = await import("../utils/bp/scripts/config.js");
+await import("../utils/bp/scripts/main.js");
 
 const { MockPlayer, advance, reset, state } = mock;
 

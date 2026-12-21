@@ -20,6 +20,7 @@ export const state = {
   tick: 0,
   interval: undefined,
   intervalTicks: 2,
+  intervals: [],
 };
 
 export function emit(name, event) {
@@ -54,10 +55,28 @@ export const EntityDamageCause = {
   suicide: "suicide",
 };
 
+/** Just enough ItemStack for the legacy-id migration and durability bookkeeping. */
+export class ItemStack {
+  constructor(typeId, amount = 1) {
+    this.typeId = typeId;
+    this.amount = amount;
+    this.durability = { damage: 0, maxDurability: 32000 };
+  }
+
+  getComponent(id) {
+    if (id === "minecraft:durability") return this.durability;
+    return undefined;
+  }
+}
+
 function makeDimension(id) {
   return {
     id,
     spawnParticle: (name, loc) => state.particles.push({ name, loc: { ...loc } }),
+    playSound: (name) => state.sounds.push({ id: name, options: {} }),
+    getBlock: () => undefined,
+    getEntities: () => [],
+    runCommand: () => ({ successCount: 1 }),
   };
 }
 
@@ -89,7 +108,7 @@ export class MockPlayer {
   }
 
   equipJetpack() {
-    this.equipment.set(EquipmentSlot.Chest, { typeId: "jetpack:jetpack", amount: 1 });
+    this.equipment.set(EquipmentSlot.Chest, { typeId: "utils:jetpack", amount: 1 });
   }
 
   getComponent(id) {
@@ -102,6 +121,26 @@ export class MockPlayer {
 
   getVelocity() {
     return { ...this.velocity };
+  }
+
+  getHeadLocation() {
+    return { x: this.location.x, y: this.location.y + 1.62, z: this.location.z };
+  }
+
+  getEntitiesFromViewDirection() {
+    return [];
+  }
+
+  getBlockFromViewDirection() {
+    return undefined;
+  }
+
+  getGameMode() {
+    return "survival";
+  }
+
+  get inputInfo() {
+    return { getMovementVector: () => this.moveVector ?? { x: 0, y: 0 } };
   }
 
   getRotation() {
@@ -215,6 +254,7 @@ export class MockMob {
 }
 
 export const world = {
+  getDimension: (id) => makeDimension(id),
   getAllPlayers: () => state.players,
   getEntity: (id) => [...state.players, ...state.entities].find((e) => e.id === id),
   sendMessage: () => {},
@@ -227,14 +267,24 @@ export const world = {
     playerLeave: { subscribe: (cb) => (handlers("after:playerLeave").push(cb), cb), unsubscribe() {} },
     playerSpawn: { subscribe: (cb) => (handlers("after:playerSpawn").push(cb), cb), unsubscribe() {} },
     itemUse: { subscribe: (cb) => (handlers("after:itemUse").push(cb), cb), unsubscribe() {} },
+    playerBreakBlock: { subscribe: (cb) => (handlers("after:playerBreakBlock").push(cb), cb), unsubscribe() {} },
+    playerInteractWithBlock: {
+      subscribe: (cb) => (handlers("after:playerInteractWithBlock").push(cb), cb),
+      unsubscribe() {},
+    },
+    playerPlaceBlock: { subscribe: (cb) => (handlers("after:playerPlaceBlock").push(cb), cb), unsubscribe() {} },
   },
 };
 
 export const system = {
+  currentTick: 0,
   runInterval: (cb, ticks) => {
+    // The real API allows many intervals, and both the flight loop and the gun
+    // burst clock register one, so keep them all.
+    state.intervals.push({ cb, ticks: ticks ?? 1 });
     state.interval = cb;
     state.intervalTicks = ticks ?? 1;
-    return 1;
+    return state.intervals.length;
   },
   run: (cb) => {
     cb();
@@ -242,13 +292,22 @@ export const system = {
   },
   runTimeout: () => 1,
   clearRun: () => {},
+  afterEvents: {
+    scriptEventReceive: {
+      subscribe: (cb) => (handlers("after:scriptEvent").push(cb), cb),
+      unsubscribe() {},
+    },
+  },
 };
 
 // --- tiny physics sandbox ---------------------------------------------------
 export function advance(ticks) {
   for (let i = 0; i < ticks; i++) {
     state.tick++;
-    if (state.interval && state.tick % state.intervalTicks === 0) state.interval();
+    system.currentTick = state.tick;
+    for (const { cb, ticks: every } of state.intervals) {
+      if (state.tick % every === 0) cb();
+    }
     for (const player of state.players) {
       player.velocity.x *= 0.91;
       player.velocity.z *= 0.91;

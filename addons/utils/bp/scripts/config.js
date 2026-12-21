@@ -151,7 +151,7 @@ export const IDS = {
   voidChest: "utils:voidchest",
   // Items made before the utils: rename still fly, and get migrated on spawn.
   legacyItem: "jetpack:jetpack",
-  machineGun: "utils:machinegun",
+  gun: "utils:machinegun",
   // Per-player on/off switch for the whole engine.
   onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",

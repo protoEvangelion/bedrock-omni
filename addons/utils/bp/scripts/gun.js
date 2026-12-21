@@ -130,16 +130,39 @@ function fireRound(player) {
   wear(player);
 }
 
+function pullTrigger(player) {
+  try {
+    const tick = system.currentTick;
+    if ((lastPull.get(player.id) ?? -999) + CONFIG.gun.cooldownTicks > tick) return;
+    lastPull.set(player.id, tick);
+    bursts.set(player.id, CONFIG.gun.roundsPerBurst);
+    try {
+      console.log(`[gun] ${player.name} burst x${CONFIG.gun.roundsPerBurst}`);
+    } catch {
+      /* ignore */
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 export function initGun() {
-  // Trigger pull: start (or refresh) a burst.
+  // Two triggers on purpose: `itemUse` does not fire for every custom item in
+  // every build, while the block-interaction event is reliable (the omnitool
+  // already depends on it). Either one starts the burst.
   world.afterEvents.itemUse.subscribe((event) => {
     try {
-      const player = event.source;
-      if (!player || event.itemStack?.typeId !== IDS.gun) return;
-      const tick = system.currentTick;
-      if ((lastPull.get(player.id) ?? -999) + CONFIG.gun.cooldownTicks > tick) return;
-      lastPull.set(player.id, tick);
-      bursts.set(player.id, CONFIG.gun.roundsPerBurst);
+      if (!event.source || event.itemStack?.typeId !== IDS.gun) return;
+      pullTrigger(event.source);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+    try {
+      if (!event.player || event.itemStack?.typeId !== IDS.gun) return;
+      pullTrigger(event.player);
     } catch {
       /* ignore */
     }
