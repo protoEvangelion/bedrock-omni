@@ -1,0 +1,177 @@
+import { EntityDamageCause, EquipmentSlot, system, world } from "@minecraft/server";
+import { CONFIG, IDS } from "./config.js";
+
+// ---------------------------------------------------------------------------
+// Aether Machine Gun
+//
+// Hitscan, server side: each round raycasts along the player's view, damages
+// what it finds (attributed to the shooter, so drops and kill credit are
+// normal), and pushes the target. One trigger pull fires a short burst, which
+// is what makes it feel automatic - the API has no "is use held" state.
+// ---------------------------------------------------------------------------
+
+const bursts = new Map(); // playerId -> rounds still to fire
+const lastPull = new Map(); // playerId -> tick of the last trigger pull
+
+function gameMode(player) {
+  try {
+    return typeof player.getGameMode === "function" ? player.getGameMode() : player.gameMode;
+  } catch {
+    return "survival";
+  }
+}
+
+function wear(player) {
+  if (gameMode(player) === "creative") return;
+  try {
+    const equippable = player.getComponent("minecraft:equippable");
+    if (!equippable) return;
+    const held = equippable.getEquipment(EquipmentSlot.Mainhand);
+    if (!held || held.typeId !== IDS.gun) return;
+    const durability = held.getComponent("minecraft:durability");
+    if (!durability) return;
+    const next = durability.damage + CONFIG.gun.durabilityPerRound;
+    if (next >= durability.maxDurability) {
+      equippable.setEquipment(EquipmentSlot.Mainhand);
+      try {
+        player.playSound("random.break", { volume: 0.9, pitch: 1 });
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    durability.damage = next;
+    equippable.setEquipment(EquipmentSlot.Mainhand, held);
+  } catch {
+    /* ignore */
+  }
+}
+
+function muzzle(player) {
+  try {
+    const loc = player.getHeadLocation();
+    const view = player.getViewDirection();
+    player.dimension.spawnParticle("minecraft:basic_flame_particle", {
+      x: loc.x + view.x * 0.7,
+      y: loc.y + view.y * 0.7 - 0.1,
+      z: loc.z + view.z * 0.7,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+function fireRound(player) {
+  const gun = CONFIG.gun;
+
+  muzzle(player);
+  try {
+    player.playSound("random.bow", { volume: 0.35, pitch: 1.9 });
+  } catch {
+    /* ignore */
+  }
+
+  let hitEntity;
+  let hitPoint;
+  try {
+    const hits = player.getEntitiesFromViewDirection({ maxDistance: gun.range });
+    for (const hit of hits) {
+      const entity = hit.entity;
+      if (!entity || entity.id === player.id) continue;
+      if (entity.typeId === "minecraft:item" || entity.typeId === "minecraft:xp_orb") continue;
+      hitEntity = entity;
+      hitPoint = hit.hitLocation ?? entity.location;
+      break;
+    }
+  } catch {
+    /* raycast failed, nothing to hit */
+  }
+
+  if (hitEntity) {
+    try {
+      hitEntity.applyDamage(gun.damagePerRound, {
+        cause: EntityDamageCause.entityAttack,
+        damagingEntity: player,
+      });
+    } catch {
+      /* immune or gone */
+    }
+    try {
+      const view = player.getViewDirection();
+      hitEntity.applyKnockback({ x: view.x, z: view.z }, gun.knockback);
+    } catch {
+      /* ignore */
+    }
+    try {
+      player.dimension.spawnParticle("minecraft:critical_hit_emitter", {
+        x: hitPoint.x,
+        y: hitPoint.y + 0.6,
+        z: hitPoint.z,
+      });
+    } catch {
+      /* ignore */
+    }
+  } else {
+    // No entity: show where the round lands on the terrain.
+    try {
+      const blockHit = player.getBlockFromViewDirection({ maxDistance: gun.range });
+      if (blockHit?.block) {
+        player.dimension.spawnParticle("minecraft:basic_crit_particle", {
+          x: blockHit.block.x + 0.5,
+          y: blockHit.block.y + 1.05,
+          z: blockHit.block.z + 0.5,
+        });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  wear(player);
+}
+
+export function initGun() {
+  // Trigger pull: start (or refresh) a burst.
+  world.afterEvents.itemUse.subscribe((event) => {
+    try {
+      const player = event.source;
+      if (!player || event.itemStack?.typeId !== IDS.gun) return;
+      const tick = system.currentTick;
+      if ((lastPull.get(player.id) ?? -999) + CONFIG.gun.cooldownTicks > tick) return;
+      lastPull.set(player.id, tick);
+      bursts.set(player.id, CONFIG.gun.roundsPerBurst);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // Burst clock.
+  system.runInterval(() => {
+    if (bursts.size === 0) return;
+    for (const [id, left] of [...bursts]) {
+      const player = world.getAllPlayers().find((p) => p.id === id);
+      if (!player || left <= 0) {
+        bursts.delete(id);
+        continue;
+      }
+      let held;
+      try {
+        held = player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand);
+      } catch {
+        held = undefined;
+      }
+      if (held?.typeId !== IDS.gun) {
+        bursts.delete(id);
+        continue;
+      }
+      try {
+        fireRound(player);
+      } catch (err) {
+        console.warn(`[gun] round failed: ${err}`);
+        bursts.delete(id);
+        continue;
+      }
+      bursts.set(id, left - 1);
+    }
+  }, CONFIG.gun.ticksBetweenRounds);
+}

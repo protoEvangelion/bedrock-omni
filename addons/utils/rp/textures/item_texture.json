@@ -10,6 +10,9 @@
     },
     "roadtool": {
       "textures": "textures/items/roadtool"
+    },
+    "machinegun": {
+      "textures": "textures/items/machinegun"
     }
   }
 }
