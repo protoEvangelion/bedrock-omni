@@ -8,10 +8,10 @@ import { register } from "node:module";
 register("./mock-loader.mjs", import.meta.url);
 
 const mock = await import("./mock-server.mjs");
-const { CONFIG } = await import("../jetpack/bp/scripts/config.js");
-const { MODE, applyFuel, computeFlight, tetherDecision } = await import("../jetpack/bp/scripts/physics.js");
-const { buildHudText } = await import("../jetpack/bp/scripts/hud.js");
-await import("../jetpack/bp/scripts/main.js");
+const { CONFIG } = await import("../utils/bp/scripts/config.js");
+const { MODE, applyFuel, computeFlight, tetherDecision } = await import("../utils/bp/scripts/physics.js");
+const { buildHudText } = await import("../utils/bp/scripts/hud.js");
+await import("../utils/bp/scripts/main.js");
 
 const { MockMob, MockPlayer, advance, emit, reset, state } = mock;
 
@@ -322,6 +322,48 @@ test("players are told the controls exactly once", () => {
   assert.ok(state.messages[0].includes("Sprint"));
   advance(6);
   assert.equal(state.messages.length, 1, "onboarding must not repeat");
+});
+
+// ---------------------------------------------------------------- gun
+function freshGunPlayer() {
+  reset();
+  const player = new MockPlayer({ y: 100 });
+  player.rotation = { x: 0, y: 0 };
+  player.equipment.set("Mainhand", { typeId: "utils:machinegun", amount: 1 });
+  state.players.push(player);
+  return player;
+}
+
+test("the machine gun fires a whole burst on one trigger pull", () => {
+  const player = freshGunPlayer();
+  const before = state.particles.length;
+  emit("after:itemUse", { source: player, itemStack: { typeId: "utils:machinegun" } });
+  advance(CONFIG.gun.roundsPerBurst * CONFIG.gun.ticksBetweenRounds + 4);
+  const shots = state.particles.length - before;
+  assert.ok(shots >= CONFIG.gun.roundsPerBurst, `expected at least ${CONFIG.gun.roundsPerBurst} muzzle particles, got ${shots}`);
+  assert.ok(state.sounds.some((s) => s.id === "random.bow"), "each round should play the shot sound");
+});
+
+test("the machine gun also fires from the block-interaction trigger", () => {
+  const player = freshGunPlayer();
+  const before = state.particles.length;
+  emit("after:playerInteractWithBlock", {
+    player,
+    itemStack: { typeId: "utils:machinegun" },
+    block: { x: 0, y: 0, z: 0 },
+  });
+  advance(CONFIG.gun.roundsPerBurst * CONFIG.gun.ticksBetweenRounds + 4);
+  assert.ok(state.particles.length - before >= CONFIG.gun.roundsPerBurst, "interaction must start a burst too");
+});
+
+test("the machine gun stops firing when it is not held", () => {
+  const player = freshGunPlayer();
+  emit("after:itemUse", { source: player, itemStack: { typeId: "utils:machinegun" } });
+  advance(2);
+  player.equipment.delete("Mainhand");
+  const before = state.particles.length;
+  advance(20);
+  assert.equal(state.particles.length, before, "a holstered gun must not keep firing");
 });
 
 // ---------------------------------------------------------------- reporting

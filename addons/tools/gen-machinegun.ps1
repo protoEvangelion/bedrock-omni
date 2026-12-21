@@ -1,4 +1,5 @@
-# Generates rp/textures/items/machinegun.png (16x16 pixel art).
+# Generates rp/textures/items/machinegun.png (16x16): rifle drawn diagonally like
+# a vanilla tool, so it reads correctly when held in hand.
 param(
   [string]$Out = 'C:\Users\jaycg\dev\addons\utils\rp\textures\items\machinegun.png'
 )
@@ -23,45 +24,48 @@ function Px([int]$x, [int]$y, $col) {
   $bmp.SetPixel($x, $y, $col)
 }
 
-# barrel (points right)
-for ($x = 6; $x -le 14; $x++) {
-  Px $x 4 $K
-  Px $x 5 $S
-  Px $x 6 $s
-  Px $x 7 $K
+# ---- barrel: diagonal from lower-left to upper-right --------------------
+for ($i = 0; $i -lt 9; $i++) {
+  $x = 5 + $i
+  $y = 11 - $i
+  Px $x $y $K
+  Px ($x + 1) $y $s
+  Px $x ($y - 1) $S
+  Px ($x + 1) ($y - 1) $K
 }
-Px 14 3 $K; Px 14 8 $K
-# muzzle glow
-Px 15 5 $a; Px 15 6 $r
+# muzzle glow at the tip
+Px 14 1 $a
+Px 15 1 $r
+Px 14 0 $K
+Px 15 0 $K
 
-# receiver / body
-for ($x = 3; $x -le 8; $x++) {
-  for ($y = 3; $y -le 9; $y++) {
-    $col = $d
-    if ($y -eq 3) { $col = $K }
-    if ($y -eq 9) { $col = $K }
-    Px $x $y $col
-  }
+# ---- receiver, offset below the barrel line ----------------------------
+for ($i = 0; $i -lt 4; $i++) {
+  $x = 4 + $i
+  $y = 11 - $i
+  Px $x ($y + 1) $K
+  Px ($x + 1) ($y + 1) $d
+  Px ($x + 2) ($y + 1) $K
+  Px ($x + 1) ($y + 2) $d
+  Px ($x + 2) ($y + 2) $K
 }
-for ($x = 4; $x -le 7; $x++) { Px $x 4 $s }
-Px 4 6 $a; Px 5 6 $a
-Px 3 3 $K; Px 8 3 $K
+# amber sight dot
+Px 7 8 $a
 
-# magazine
-for ($y = 10; $y -le 12; $y++) {
-  Px 5 $y $K
-  Px 6 $y $d
-  Px 7 $y $K
+# ---- magazine ----------------------------------------------------------
+for ($i = 0; $i -lt 3; $i++) {
+  Px (5 + $i) (12 - $i) $K
+  Px (6 + $i) (13 - $i) $d
+  Px (7 + $i) (14 - $i) $K
 }
-Px 5 13 $K; Px 6 13 $K; Px 7 13 $K
 
-# grip
-for ($y = 10; $y -le 13; $y++) {
-  Px 2 $y $K
-  Px 3 $y $h
-  Px 4 $y $H
+# ---- grip at the lower-left -------------------------------------------
+for ($i = 0; $i -lt 4; $i++) {
+  Px ($i + 1) (13 - $i) $K
+  Px ($i + 2) (13 - $i) $h
+  Px ($i + 3) (13 - $i) $H
+  Px ($i + 4) (13 - $i) $K
 }
-Px 2 14 $K; Px 3 14 $K; Px 4 14 $K
 
 $dir = Split-Path -Parent $Out
 if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
