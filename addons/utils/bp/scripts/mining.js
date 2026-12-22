@@ -288,10 +288,21 @@ export function handleBreak(event) {
  * is the "make it actually mine" fallback for blocks that are not in any of the
  * tool's digger tag families.
  */
+function heldId(player) {
+  try {
+    return player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand)?.typeId;
+  } catch {
+    return undefined;
+  }
+}
+
 export function handleUse(event) {
   const player = event.player;
   if (!player) return;
-  if (event.itemStack?.typeId !== IDS.omnitool) return;
+  // Some callers (simulated players, scripted interactions) omit itemStack, so
+  // fall back to what is actually in the main hand.
+  const using = event.itemStack?.typeId ?? heldId(player);
+  if (using !== IDS.omnitool) return;
   if (!firstActionThisTick(player)) return;
 
   const block = event.block;
