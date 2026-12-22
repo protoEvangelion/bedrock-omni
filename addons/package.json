@@ -19,5 +19,9 @@
   },
   "devDependencies": {
     "@minecraft/server": "2.12.0"
+  },
+  "dependencies": {
+    "@minecraft/server-gametest": "^1.0.0-beta.1.26.71-stable",
+    "prismarine-nbt": "^2.8.0"
   }
 }

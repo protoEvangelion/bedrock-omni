@@ -293,14 +293,10 @@ export function tickFlight(player) {
     return { equipped: true, mode: MODE.IDLE, fuel: state.fuel, remote: l.remote, disarmed: true };
   }
 
-  // Sprint is a client-owned flag and can fail to reach the server (that is why
-  // "hold forward + sprint" used to sit in HOVER forever). In the air, holding a
-  // direction is the same intent, so it counts as sprint for the boost check.
-  // On the ground it does not: walking forward must stay walking.
-  const moveMag = Math.hypot(state.move.x, state.move.y);
-  const sprintIntent = state.sprinting || (!grounded && moveMag > 0.55);
-
-  const cmd = computeFlight({ ...state, onGround: grounded, sprinting: sprintIntent }, CONFIG);
+  // Only real sprint arms boost flight. Holding a direction in the air used to
+  // count as sprint intent as well, but that meant plain aerial walking flew -
+  // and the owner wants the pack to engage on sprint and nothing else.
+  const cmd = computeFlight({ ...state, onGround: grounded }, CONFIG);
 
   // --- guest detection -----------------------------------------------------
   // The servo commands a hover sink rate of a few cm per tick. If the player

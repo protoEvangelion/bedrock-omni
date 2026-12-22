@@ -1,0 +1,23 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "AAA Utils GameTests",
+    "description": "GameTest suite for the AAA Utils pack. Test world only.",
+    "uuid": "a1b2c3d4-1111-4222-8333-944455556666",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "entry": "scripts/tests.js",
+      "uuid": "a1b2c3d4-1111-4222-8333-944455556667",
+      "version": [1, 0, 0]
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.12.0" },
+    { "module_name": "@minecraft/server-gametest", "version": "1.0.0-beta" }
+  ]
+}
