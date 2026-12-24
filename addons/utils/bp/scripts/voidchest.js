@@ -65,10 +65,41 @@ function sweep() {
     try {
       const dimension = world.getDimension(entry.d);
       const block = dimension.getBlock({ x: entry.x, y: entry.y, z: entry.z });
-      if (!block || block.typeId !== IDS.voidChest) {
+      if (!block || (block.typeId !== IDS.voidChest && block.typeId !== "minecraft:chest")) {
         tracked.delete(k);
         dirty = true;
         continue;
+      }
+
+      // A real chest sits here now: open it, drop trash in, and it is emptied on
+      // the next sweep. That is how "put items in the trash can" works.
+      if (block.typeId === "minecraft:chest") {
+        try {
+          const container = block.getComponent("minecraft:inventory")?.container;
+          if (container) {
+            let emptied = 0;
+            for (let slot = 0; slot < container.size; slot++) {
+              if (container.getItem(slot)) {
+                container.setItem(slot, undefined);
+                emptied++;
+              }
+            }
+            if (emptied > 0) {
+              try {
+                dimension.spawnParticle("minecraft:end_chest_ambient", {
+                  x: entry.x + 0.5,
+                  y: entry.y + 1.1,
+                  z: entry.z + 0.5,
+                });
+                dimension.playSound("random.pop", { x: entry.x + 0.5, y: entry.y + 0.5, z: entry.z + 0.5 }, { volume: 0.4, pitch: 0.7 });
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        } catch {
+          /* ignore */
+        }
       }
 
       const centre = { x: entry.x + 0.5, y: entry.y + 0.75, z: entry.z + 0.5 };
@@ -120,7 +151,21 @@ export function initVoidChest() {
   // was placed by other means (structure, /setblock).
   world.afterEvents.playerPlaceBlock.subscribe((event) => {
     try {
-      track(event.block);
+      const block = event.block;
+      if (!block) return;
+      if (block.typeId === IDS.voidChest) {
+        // Swap the marker block for a real chest so it has a proper inventory UI.
+        try {
+          block.setType("minecraft:chest");
+        } catch {
+          try {
+            block.dimension.runCommand(`setblock ${block.x} ${block.y} ${block.z} minecraft:chest`);
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+      track(block);
     } catch {
       /* ignore */
     }
