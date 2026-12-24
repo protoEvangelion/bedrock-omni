@@ -29,28 +29,73 @@ function consumeItem(player, typeId) {
   }
 }
 
-export function initTrashCan() {
-  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+function isHoldingCan(player) {
+  try {
+    const equippable = player.getComponent("minecraft:equippable");
+    return equippable?.getEquipment(EquipmentSlot.Mainhand)?.typeId === IDS.trashcanItem;
+  } catch {
+    return false;
+  }
+}
+
+function placeCan(dimension, loc) {
+  try {
+    dimension.spawnEntity(IDS.trashcanEntity, loc);
+    return true;
+  } catch (err) {
     try {
-      if (event.itemStack?.typeId !== IDS.trashcanItem) return;
+      console.warn(`[trashcan] spawn failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+}
+
+export function initTrashCan() {
+  const onUse = (event) => {
+    try {
+      const player = event.player;
+      if (!player) return;
+      // clients differ in whether itemStack is on the event; check the hand too
+      if (event.itemStack?.typeId !== IDS.trashcanItem && !isHoldingCan(player)) return;
       const block = event.block;
       if (!block) return;
-      const dimension = block.dimension;
       const loc = { x: block.x + 0.5, y: block.y + 1, z: block.z + 0.5 };
+      if (!placeCan(block.dimension, loc)) return;
+      consumeItem(player, IDS.trashcanItem);
       try {
-        dimension.spawnEntity(IDS.trashcanEntity, loc);
-      } catch (err) {
-        try {
-          console.warn(`[trashcan] spawn failed: ${err}`);
-        } catch {
-          /* ignore */
-        }
-        return;
+        console.log(`[trashcan] ${player.name} placed a trash can at ${Math.floor(loc.x)},${loc.y},${Math.floor(loc.z)}`);
+      } catch {
+        /* ignore */
       }
-      consumeItem(event.player, IDS.trashcanItem);
     } catch (err) {
       try {
         console.warn(`[trashcan] use failed: ${err}`);
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  world.afterEvents.playerInteractWithBlock.subscribe(onUse);
+
+  // Fallback for using the item in the air: place on the block you look at.
+  world.afterEvents.itemUse.subscribe((event) => {
+    try {
+      const player = event.source;
+      if (!player || event.itemStack?.typeId !== IDS.trashcanItem) return;
+      const hit = player.getBlockFromViewDirection({ maxDistance: 12 })?.block;
+      if (!hit) {
+        console.warn(`[trashcan] ${player.name} used the item but no block is in view`);
+        return;
+      }
+      const loc = { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 };
+      if (!placeCan(player.dimension, loc)) return;
+      consumeItem(player, IDS.trashcanItem);
+    } catch (err) {
+      try {
+        console.warn(`[trashcan] item use failed: ${err}`);
       } catch {
         /* ignore */
       }
