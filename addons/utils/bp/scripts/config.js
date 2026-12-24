@@ -102,6 +102,11 @@ export const CONFIG = {
     refreshBelowTicks: 400,
   },
 
+  // Void Trash Can: container entity emptied on this interval.
+  trashcan: {
+    pollTicks: 5,
+  },
+
   // Jellyfish Aquarium: a 5x5x5 glass water tank that is a random buff dispenser.
   aquarium: {
     size: 5,
@@ -189,6 +194,8 @@ export const IDS = {
   gun: "utils:machinegun",
   lantern: "utils:minerslantern",
   aquarium: "utils:aquarium",
+  trashcanItem: "utils:trashcan",
+  trashcanEntity: "utils:trashcan",
   // Per-player on/off switch for the whole engine.
   onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",

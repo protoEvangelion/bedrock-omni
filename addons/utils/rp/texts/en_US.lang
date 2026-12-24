@@ -1,5 +1,5 @@
 pack.name=AAA Utils RP
-pack.description=AAA Utils v1.9.1 assets - jetpack model, tool icons, gun, void chest, particles
+pack.description=AAA Utils v2.0.0 assets - jetpack model, tool icons, gun, void chest, particles
 item.utils:jetpack=Jetpack (Aether MK2)
 item.utils:omnitool=Aether Omnitool
 item.utils:roadtool=Road Tool (Aether)
@@ -8,3 +8,5 @@ tile.utils:voidchest.name=Void Chest
 item.utils:minerslantern=Miner's Lantern
 item.utils:aquarium=Jellyfish Aquarium
 entity.utils:jellyfish.name=Jellyfish
+item.utils:trashcan=Void Trash Can
+entity.utils:trashcan.name=Void Trash Can
