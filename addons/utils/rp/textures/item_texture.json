@@ -19,6 +19,9 @@
     },
     "aquarium": {
       "textures": "textures/items/aquarium"
+    },
+    "trashcan": {
+      "textures": "textures/items/trashcan"
     }
   }
 }

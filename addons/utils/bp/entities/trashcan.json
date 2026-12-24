@@ -1,0 +1,22 @@
+{
+  "format_version": "1.21.10",
+  "minecraft:entity": {
+    "description": {
+      "identifier": "utils:trashcan",
+      "is_spawnable": false,
+      "is_summonable": true
+    },
+    "component_groups": {},
+    "components": {
+      "minecraft:type_family": { "family": ["trashcan"] },
+      "minecraft:health": { "value": 20, "max": 20 },
+      "minecraft:collision_box": { "width": 0.8, "height": 1.0 },
+      "minecraft:physics": { "has_gravity": true, "has_collision": true },
+      "minecraft:pushable": { "is_pushable": false, "is_pushable_by_piston": false },
+      "minecraft:inventory": { "container_type": "container", "inventory_size": 27, "private": false },
+      "minecraft:nameable": {},
+      "minecraft:persistent": {}
+    },
+    "events": {}
+  }
+}

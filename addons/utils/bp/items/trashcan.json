@@ -1,0 +1,15 @@
+{
+  "format_version": "1.21.10",
+  "minecraft:item": {
+    "description": {
+      "identifier": "utils:trashcan",
+      "menu_category": { "category": "items" }
+    },
+    "components": {
+      "minecraft:icon": "trashcan",
+      "minecraft:display_name": { "value": "Void Trash Can" },
+      "minecraft:glint": true,
+      "minecraft:max_stack_size": 1
+    }
+  }
+}
