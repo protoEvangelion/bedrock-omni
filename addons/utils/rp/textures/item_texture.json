@@ -16,6 +16,9 @@
     },
     "minerslantern": {
       "textures": "textures/items/minerslantern"
+    },
+    "aquarium": {
+      "textures": "textures/items/aquarium"
     }
   }
 }

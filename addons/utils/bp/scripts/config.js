@@ -95,9 +95,35 @@ export const CONFIG = {
 
   // Miner's Lantern: night vision while it is in either hand.
   lantern: {
-    checkTicks: 10, // how often hands are checked
-    durationTicks: 240, // 12 s of night vision per refresh
-    refreshBelowTicks: 100, // top up when under 5 s left
+    checkTicks: 5, // how often hands are checked
+    durationTicks: 600, // 30 s of night vision per refresh
+    // Top up while plenty is left so the effect never reaches the "about to
+    // expire" state that makes the HUD icon blink.
+    refreshBelowTicks: 400,
+  },
+
+  // Jellyfish Aquarium: a 5x5x5 glass water tank that is a random buff dispenser.
+  aquarium: {
+    size: 5,
+    cooldownTicks: 60,
+    effectDurationMin: 400, // 20 s
+    effectDurationMax: 900, // 45 s
+    effects: [
+      "speed",
+      "jump_boost",
+      "regeneration",
+      "absorption",
+      "strength",
+      "haste",
+      "night_vision",
+      "fire_resistance",
+      "water_breathing",
+      "resistance",
+      "health_boost",
+      "saturation",
+      "slow_falling",
+      "conduit_power",
+    ],
   },
 
   // Aether Machine Gun: hitscan burst, no ammo, durability per round.
@@ -162,6 +188,7 @@ export const IDS = {
   legacyItem: "jetpack:jetpack",
   gun: "utils:machinegun",
   lantern: "utils:minerslantern",
+  aquarium: "utils:aquarium",
   // Per-player on/off switch for the whole engine.
   onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",
