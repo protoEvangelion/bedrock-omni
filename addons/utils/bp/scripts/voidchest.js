@@ -1,4 +1,5 @@
 import { system, world } from "@minecraft/server";
+import { ActionFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
@@ -71,35 +72,34 @@ function sweep() {
         continue;
       }
 
-      // A real chest sits here now: open it, drop trash in, and it is emptied on
-      // the next sweep. That is how "put items in the trash can" works.
-      if (block.typeId === "minecraft:chest") {
-        try {
-          const container = block.getComponent("minecraft:inventory")?.container;
-          if (container) {
-            let emptied = 0;
-            for (let slot = 0; slot < container.size; slot++) {
-              if (container.getItem(slot)) {
-                container.setItem(slot, undefined);
-                emptied++;
-              }
-            }
-            if (emptied > 0) {
-              try {
-                dimension.spawnParticle("minecraft:end_chest_ambient", {
-                  x: entry.x + 0.5,
-                  y: entry.y + 1.1,
-                  z: entry.z + 0.5,
-                });
-                dimension.playSound("random.pop", { x: entry.x + 0.5, y: entry.y + 0.5, z: entry.z + 0.5 }, { volume: 0.4, pitch: 0.7 });
-              } catch {
-                /* ignore */
-              }
+      // The chest has a real container now (block inventory on the custom block,
+      // or a vanilla chest placed by older versions). Empty it every sweep: open
+      // it, drop trash in, close it, and it is gone a quarter second later.
+      try {
+        const container = block.getComponent("minecraft:inventory")?.container;
+        if (container) {
+          let emptied = 0;
+          for (let slot = 0; slot < container.size; slot++) {
+            if (container.getItem(slot)) {
+              container.setItem(slot, undefined);
+              emptied++;
             }
           }
-        } catch {
-          /* ignore */
+          if (emptied > 0) {
+            try {
+              dimension.spawnParticle("minecraft:end_chest_ambient", {
+                x: entry.x + 0.5,
+                y: entry.y + 1.1,
+                z: entry.z + 0.5,
+              });
+              dimension.playSound("random.pop", { x: entry.x + 0.5, y: entry.y + 0.5, z: entry.z + 0.5 }, { volume: 0.4, pitch: 0.7 });
+            } catch {
+              /* ignore */
+            }
+          }
         }
+      } catch {
+        /* ignore */
       }
 
       const centre = { x: entry.x + 0.5, y: entry.y + 0.75, z: entry.z + 0.5 };
@@ -144,6 +144,89 @@ function sweep() {
   if (dirty) save();
 }
 
+// ---------------------------------------------------------------------------
+// Menu (server-ui)
+//
+// The purple block cannot own a container in this build, so "opening" it shows
+// a form instead: the closest thing to a chest screen that a custom block can
+// have here. Two actions and a close.
+// ---------------------------------------------------------------------------
+
+function trashHeld(player) {
+  try {
+    const equippable = player.getComponent("minecraft:equippable");
+    const held = equippable?.getEquipment("Mainhand");
+    if (!held || held.typeId === IDS.voidChest) return 0;
+    const count = held.amount;
+    equippable.setEquipment("Mainhand");
+    player.playSound("random.pop", { volume: 0.6, pitch: 0.8 });
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function vacuumNearby(player, radius) {
+  let eaten = 0;
+  try {
+    const items = player.dimension.getEntities({
+      location: player.location,
+      maxDistance: radius,
+      type: "minecraft:item",
+    });
+    for (const item of items) {
+      try {
+        item.remove();
+        eaten++;
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  if (eaten > 0) {
+    try {
+      player.playSound("random.pop", { volume: 0.6, pitch: 0.6 });
+      player.dimension.spawnParticle("minecraft:end_chest_ambient", player.location);
+    } catch {
+      /* ignore */
+    }
+  }
+  return eaten;
+}
+
+async function openMenu(player) {
+  try {
+    const form = new ActionFormData()
+      .title("Void Chest")
+      .body("Trash can - nothing that goes in comes back.")
+      .button("Trash the stack in my hand")
+      .button("Vacuum dropped items nearby")
+      .button("Close");
+    const result = await form.show(player);
+    if (result.canceled || result.selection === 2) return;
+    if (result.selection === 0) {
+      const n = trashHeld(player);
+      if (n === 0) {
+        try {
+          player.onScreenDisplay.setActionBar("\u00a7cNothing to trash in hand");
+        } catch {
+          /* ignore */
+        }
+      }
+    } else if (result.selection === 1) {
+      vacuumNearby(player, 8);
+    }
+  } catch (err) {
+    try {
+      console.warn(`[voidchest] menu failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function initVoidChest() {
   load();
 
@@ -161,26 +244,9 @@ export function initVoidChest() {
 
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
     try {
-      const block = event.block;
-      track(block);
-      // "Trash it now": using the chest deletes one item from the hand. The block
-      // keeps its own purple look instead of turning into a vanilla chest.
-      if (block?.typeId === IDS.voidChest && event.player) {
-        const equippable = event.player.getComponent("minecraft:equippable");
-        const held = equippable?.getEquipment("Mainhand");
-        if (held && held.typeId !== IDS.voidChest) {
-          if (held.amount > 1) {
-            held.amount -= 1;
-            equippable.setEquipment("Mainhand", held);
-          } else {
-            equippable.setEquipment("Mainhand");
-          }
-          try {
-            event.player.playSound("random.pop", { volume: 0.5, pitch: 1.4 });
-          } catch {
-            /* ignore */
-          }
-        }
+      track(event.block);
+      if (event.block?.typeId === IDS.voidChest && event.player) {
+        void openMenu(event.player);
       }
     } catch {
       /* ignore */

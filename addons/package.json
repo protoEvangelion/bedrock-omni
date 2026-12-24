@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@minecraft/server-gametest": "^1.0.0-beta.1.26.71-stable",
+    "@minecraft/server-ui": "^2.4.0",
     "prismarine-nbt": "^2.8.0"
   }
 }
