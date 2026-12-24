@@ -93,6 +93,13 @@ export const CONFIG = {
     refreshTicks: 40, // re-apply interval for the steady effects
   },
 
+  // Miner's Lantern: night vision while it is in either hand.
+  lantern: {
+    checkTicks: 10, // how often hands are checked
+    durationTicks: 240, // 12 s of night vision per refresh
+    refreshBelowTicks: 100, // top up when under 5 s left
+  },
+
   // Aether Machine Gun: hitscan burst, no ammo, durability per round.
   gun: {
     damagePerRound: 4, // 2 hearts per round
@@ -154,6 +161,7 @@ export const IDS = {
   // Items made before the utils: rename still fly, and get migrated on spawn.
   legacyItem: "jetpack:jetpack",
   gun: "utils:machinegun",
+  lantern: "utils:minerslantern",
   // Per-player on/off switch for the whole engine.
   onProp: "jp_on",
   thrusterParticle: "jetpack:thruster",

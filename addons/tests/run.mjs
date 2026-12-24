@@ -366,6 +366,23 @@ test("the machine gun stops firing when it is not held", () => {
   assert.equal(state.particles.length, before, "a holstered gun must not keep firing");
 });
 
+// ---------------------------------------------------------------- lantern
+test("the miner's lantern grants night vision while held", () => {
+  reset();
+  const player = new MockPlayer({ y: 100 });
+  player.equipment.set("Mainhand", { typeId: "utils:minerslantern", amount: 1 });
+  state.players.push(player);
+  advance(CONFIG.lantern.checkTicks * 2);
+  assert.ok(player.effects.has("night_vision"), "night vision must be active while the lantern is in hand");
+
+  // off hand counts too
+  player.equipment.delete("Mainhand");
+  player.effects.delete("night_vision");
+  player.equipment.set("Offhand", { typeId: "utils:minerslantern", amount: 1 });
+  advance(CONFIG.lantern.checkTicks * 2);
+  assert.ok(player.effects.has("night_vision"), "the lantern should also work from the off hand");
+});
+
 // ---------------------------------------------------------------- reporting
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
