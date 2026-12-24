@@ -1,4 +1,4 @@
-import { system, world } from "@minecraft/server";
+import { EquipmentSlot, system, world } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
@@ -81,19 +81,23 @@ function placeTank(player, clickBlock) {
     "minecraft:water",
   );
 
-  // a few fish to look at
+  // Jellyfish: our own entity (Bedrock has none), a pink dome that floats.
   try {
     const cx = (x1 + x2) / 2 + 0.5;
     const cz = (z1 + z2) / 2 + 0.5;
     for (let i = 0; i < 3; i++) {
-      const fish = dimension.spawnEntity("minecraft:tropicalfish", {
-        x: cx + (i - 1) * 0.6,
-        y: y1 + 1 + i * 0.5,
-        z: cz + ((i % 2) - 0.5) * 0.6,
+      dimension.spawnEntity("utils:jellyfish", {
+        x: cx + (i - 1) * 0.7,
+        y: y1 + 1.5 + i * 0.6,
+        z: cz + ((i % 2) - 0.5) * 0.7,
       });
     }
-  } catch {
-    /* fish are decoration */
+  } catch (err) {
+    try {
+      console.warn(`[aquarium] jellyfish spawn failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
   }
 
   const tank = {
@@ -152,6 +156,16 @@ function giveBuff(player, tank) {
   void tank;
 }
 
+function heldAquarium(player) {
+  try {
+    const equippable = player.getComponent("minecraft:equippable");
+    const item = equippable?.getEquipment(EquipmentSlot.Mainhand);
+    return item?.typeId === IDS.aquarium;
+  } catch {
+    return false;
+  }
+}
+
 export function initAquarium() {
   load();
 
@@ -159,7 +173,8 @@ export function initAquarium() {
     try {
       const player = event.player;
       if (!player || !event.block) return;
-      if (event.itemStack?.typeId === IDS.aquarium) {
+      // Some clients omit itemStack on the event; fall back to the main hand.
+      if (event.itemStack?.typeId === IDS.aquarium || heldAquarium(player)) {
         placeTank(player, event.block);
         return;
       }
@@ -168,6 +183,28 @@ export function initAquarium() {
     } catch (err) {
       try {
         console.warn(`[aquarium] interaction failed: ${err}`);
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+
+  // Last-resort path: using the item in the air places the tank on whatever
+  // block the player is looking at. If neither path fires, the item has no use
+  // behaviour on this build, which is what the log line below is for.
+  world.afterEvents.itemUse.subscribe((event) => {
+    try {
+      const player = event.source;
+      if (!player || event.itemStack?.typeId !== IDS.aquarium) return;
+      const hit = player.getBlockFromViewDirection({ maxDistance: 12 })?.block;
+      if (!hit) {
+        console.warn(`[aquarium] ${player.name} used the item but no block is in view`);
+        return;
+      }
+      placeTank(player, hit);
+    } catch (err) {
+      try {
+        console.warn(`[aquarium] item use failed: ${err}`);
       } catch {
         /* ignore */
       }
