@@ -35,8 +35,9 @@ export function computeFlight(state, cfg) {
     return { ...none, mode: MODE.DRY, fuelDelta: state.onGround ? cfg.fuel.regen : 0 };
   }
 
-  // 4. Walk normally: no assist while grounded and not sprinting.
-  if (state.onGround && !state.sprinting) {
+  // 4. Walk normally: no assist while grounded and not sprinting or jumping.
+  //    Jump is allowed through so the pack can lift off from a standstill.
+  if (state.onGround && !state.sprinting && !state.jumping) {
     return { ...none, mode: MODE.IDLE, fuelDelta: cfg.fuel.regen };
   }
 
@@ -45,10 +46,12 @@ export function computeFlight(state, cfg) {
   const wantsBoost = state.sprinting && (!state.onGround || horizontalSpeed > 0.06 || view.y > 0.1);
 
   if (!wantsBoost) {
-    // HOVER: cushion the fall but never add horizontal speed, so normal
-    // movement stays exactly as fast as vanilla walking.
+    // HOLD: keep the altitude you are at. Horizontal speed is never added here,
+    // so walking still feels vanilla. Jump is the only vertical input (it
+    // rises); nothing else lifts or drops the player.
     const hp = cfg.hover;
-    const errY = hp.sinkRate - v.y;
+    const target = state.jumping ? (hp.jumpRise ?? 0.3) : hp.sinkRate;
+    const errY = target - v.y;
     // Gravity feed-forward. It has to be there EVERY tick while airborne, not
     // only when already falling: gating it creates a limit cycle - gravity wins
     // one tick (v.y = -0.08), the servo over-corrects the next, and the camera

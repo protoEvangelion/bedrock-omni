@@ -8,7 +8,7 @@ const CELLS = 10;
 
 const LABELS = {
   [MODE.BOOST]: `${S}eBOOST`,
-  [MODE.HOVER]: `${S}bHOVER`,
+  [MODE.HOVER]: `${S}bHOLD`,
   [MODE.DRY]: `${S}cNO FUEL`,
   [MODE.IDLE]: `${S}7IDLE`,
   [MODE.OFF]: `${S}7OFF`,
