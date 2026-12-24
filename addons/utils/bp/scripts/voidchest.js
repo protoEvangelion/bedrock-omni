@@ -102,41 +102,8 @@ function sweep() {
         /* ignore */
       }
 
-      const centre = { x: entry.x + 0.5, y: entry.y + 0.75, z: entry.z + 0.5 };
-      let items = [];
-      try {
-        items = dimension.getEntities({ location: centre, maxDistance: REACH, type: "minecraft:item" });
-      } catch {
-        /* chunk unloaded */
-        continue;
-      }
-
-      let eaten = 0;
-      for (const item of items) {
-        try {
-          item.remove();
-          eaten++;
-        } catch {
-          /* already gone */
-        }
-      }
-
-      if (eaten > 0) {
-        try {
-          dimension.spawnParticle("minecraft:end_chest_ambient", {
-            x: centre.x,
-            y: entry.y + 1.1,
-            z: centre.z,
-          });
-        } catch {
-          /* particle not available */
-        }
-        try {
-          dimension.playSound("random.pop", centre, { volume: 0.4, pitch: 0.7 });
-        } catch {
-          /* ignore */
-        }
-      }
+      // Dropped items nearby are left alone on purpose: the chest only eats what
+      // you put into it yourself (via the menu or a container).
     } catch {
       /* keep it tracked and try again next tick */
     }
