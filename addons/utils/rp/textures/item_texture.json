@@ -13,6 +13,9 @@
     },
     "machinegun": {
       "textures": "textures/items/machinegun"
+    },
+    "minerslantern": {
+      "textures": "textures/items/minerslantern"
     }
   }
 }

@@ -1,0 +1,1 @@
+{"format_version":"1.20.10","minecraft:recipe_shaped":{"description":{"identifier":"utils:minerslantern_craft"},"tags":["crafting_table"],"pattern":[" G ","GTG"," I "],"key":{"G":{"item":"minecraft:glowstone_dust"},"T":{"item":"minecraft:torch"},"I":{"item":"minecraft:iron_ingot"}},"unlock":[{"item":"minecraft:torch"}],"result":{"item":"utils:minerslantern","count":1}}}
