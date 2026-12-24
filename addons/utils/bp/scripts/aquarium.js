@@ -118,6 +118,26 @@ function placeTank(player, clickBlock) {
   }
 }
 
+// The aquarium is single use: one tank per item. Creative keeps the item.
+function consumeAquarium(player) {
+  try {
+    const gamemode = typeof player.getGameMode === "function" ? player.getGameMode() : player.gameMode;
+    if (gamemode === "creative") return;
+    const equippable = player.getComponent("minecraft:equippable");
+    if (!equippable) return;
+    const item = equippable.getEquipment(EquipmentSlot.Mainhand);
+    if (!item || item.typeId !== IDS.aquarium) return;
+    if (item.amount > 1) {
+      item.amount -= 1;
+      equippable.setEquipment(EquipmentSlot.Mainhand, item);
+    } else {
+      equippable.setEquipment(EquipmentSlot.Mainhand);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function tankAt(dimensionId, block) {
   for (const tank of tanks.values()) {
     if (tank.d !== dimensionId) continue;
@@ -176,6 +196,7 @@ export function initAquarium() {
       // Some clients omit itemStack on the event; fall back to the main hand.
       if (event.itemStack?.typeId === IDS.aquarium || heldAquarium(player)) {
         placeTank(player, event.block);
+        consumeAquarium(player);
         return;
       }
       const tank = tankAt(player.dimension.id, event.block);
@@ -202,6 +223,7 @@ export function initAquarium() {
         return;
       }
       placeTank(player, hit);
+      consumeAquarium(player);
     } catch (err) {
       try {
         console.warn(`[aquarium] item use failed: ${err}`);
