@@ -153,18 +153,6 @@ export function initVoidChest() {
     try {
       const block = event.block;
       if (!block) return;
-      if (block.typeId === IDS.voidChest) {
-        // Swap the marker block for a real chest so it has a proper inventory UI.
-        try {
-          block.setType("minecraft:chest");
-        } catch {
-          try {
-            block.dimension.runCommand(`setblock ${block.x} ${block.y} ${block.z} minecraft:chest`);
-          } catch {
-            /* ignore */
-          }
-        }
-      }
       track(block);
     } catch {
       /* ignore */
@@ -173,7 +161,27 @@ export function initVoidChest() {
 
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
     try {
-      track(event.block);
+      const block = event.block;
+      track(block);
+      // "Trash it now": using the chest deletes one item from the hand. The block
+      // keeps its own purple look instead of turning into a vanilla chest.
+      if (block?.typeId === IDS.voidChest && event.player) {
+        const equippable = event.player.getComponent("minecraft:equippable");
+        const held = equippable?.getEquipment("Mainhand");
+        if (held && held.typeId !== IDS.voidChest) {
+          if (held.amount > 1) {
+            held.amount -= 1;
+            equippable.setEquipment("Mainhand", held);
+          } else {
+            equippable.setEquipment("Mainhand");
+          }
+          try {
+            event.player.playSound("random.pop", { volume: 0.5, pitch: 1.4 });
+          } catch {
+            /* ignore */
+          }
+        }
+      }
     } catch {
       /* ignore */
     }
