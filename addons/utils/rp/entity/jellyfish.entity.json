@@ -1,0 +1,12 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "utils:jellyfish",
+      "materials": { "default": "entity_alphatest" },
+      "textures": { "default": "textures/entity/jellyfish" },
+      "geometry": { "default": "geometry.jellyfish" },
+      "render_controllers": ["controller.render.jellyfish"]
+    }
+  }
+}
