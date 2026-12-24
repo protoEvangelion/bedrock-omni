@@ -288,35 +288,6 @@ export function handleBreak(event) {
  * is the "make it actually mine" fallback for blocks that are not in any of the
  * tool's digger tag families.
  */
-function heldId(player) {
-  try {
-    return player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand)?.typeId;
-  } catch {
-    return undefined;
-  }
-}
-
-export function handleUse(event) {
-  const player = event.player;
-  if (!player) return;
-  // Some callers (simulated players, scripted interactions) omit itemStack, so
-  // fall back to what is actually in the main hand.
-  const using = event.itemStack?.typeId ?? heldId(player);
-  if (using !== IDS.omnitool) return;
-  if (!firstActionThisTick(player)) return;
-
-  const block = event.block;
-  if (!block) return;
-  if (PROTECTED.has(block.typeId)) return;
-
-  const broken = mineArea(player, { x: block.x, y: block.y, z: block.z }, block.typeId, true);
-  try {
-    console.log(`[omnitool] ${player.name} instant-mined ${broken} blocks at ${block.x},${block.y},${block.z}`);
-  } catch {
-    /* ignore */
-  }
-}
-
 export function initOmnitool() {
   world.afterEvents.playerBreakBlock.subscribe((event) => {
     try {
@@ -326,11 +297,4 @@ export function initOmnitool() {
     }
   });
 
-  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
-    try {
-      handleUse(event);
-    } catch (err) {
-      console.warn(`[omnitool] use handler failed: ${err}`);
-    }
-  });
 }

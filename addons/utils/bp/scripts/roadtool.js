@@ -137,20 +137,4 @@ export function initRoadTool() {
     }
   });
 
-  // Right-click: same strip, anchored on the block you used.
-  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
-    try {
-      const player = event.player;
-      if (!player || player.isSneaking) return;
-      if (!isRoadTool(event.itemStack)) return;
-      if (!firstThisTick(player)) return;
-      cutStrip(player, event.block.y);
-    } catch (err) {
-      try {
-        console.warn(`[roadtool] use handler failed: ${err}`);
-      } catch {
-        /* ignore */
-      }
-    }
-  });
 }

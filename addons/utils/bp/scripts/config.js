@@ -15,9 +15,11 @@ export const CONFIG = {
   },
 
   hover: {
-    // Blocks per tick we aim for while airborne without sprinting. 0 = hold
-    // altitude exactly (the servo brakes any sink instead of letting it build).
+    // Blocks per tick we aim for while airborne without sprinting or jumping.
+    // 0 = hold the altitude you are at.
     sinkRate: 0,
+    // Upward speed while jump is held (blocks per tick, 0.3 = 6 blocks/second).
+    jumpRise: 0.3,
     gain: 0.9,
     maxImpulse: 0.65,
 
