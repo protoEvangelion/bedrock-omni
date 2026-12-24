@@ -11,7 +11,8 @@
       "minecraft:icon": "minerslantern",
       "minecraft:display_name": { "value": "Miner's Lantern" },
       "minecraft:max_stack_size": 1,
-      "minecraft:hand_equipped": true
+      "minecraft:hand_equipped": true,
+      "minecraft:wearable": { "slot": "slot.weapon.offhand" }
     }
   }
 }
