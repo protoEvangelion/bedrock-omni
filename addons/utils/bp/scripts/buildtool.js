@@ -104,7 +104,9 @@ function airTargets(player, shape) {
   for (const pos of shape) {
     try {
       const b = player.dimension.getBlock(pos);
-      if (b && b.isAir) out.push(pos);
+      // The ghost blocks are glass: they must still count as placeable, or the
+      // preview would delete and recreate itself every tick (visible flashing).
+      if (b && (b.isAir || b.typeId === CONFIG.builder.previewBlock)) out.push(pos);
     } catch {
       /* ignore */
     }
@@ -132,20 +134,39 @@ function clearGhost(player) {
 }
 
 function drawGhost(player, targets) {
-  clearGhost(player);
-  const set = new Set();
-  for (const t of targets) {
+  // Diff instead of clear-and-redraw: removing and re-adding the same block every
+  // tick is what made the ghost flash.
+  const next = new Set();
+  for (const t of targets) next.add(`${t.x},${t.y},${t.z}`);
+  const prev = ghosts.get(player.id) ?? new Set();
+  let changed = false;
+
+  for (const key of prev) {
+    if (next.has(key)) continue;
+    const [x, y, z] = key.split(",").map(Number);
     try {
-      const b = player.dimension.getBlock(t);
+      const b = player.dimension.getBlock({ x, y, z });
+      if (b && b.typeId === CONFIG.builder.previewBlock) b.setType("minecraft:air");
+    } catch {
+      /* ignore */
+    }
+    changed = true;
+  }
+  for (const key of next) {
+    if (prev.has(key)) continue;
+    const [x, y, z] = key.split(",").map(Number);
+    try {
+      const b = player.dimension.getBlock({ x, y, z });
       if (b && b.isAir) {
         b.setType(CONFIG.builder.previewBlock);
-        set.add(`${t.x},${t.y},${t.z}`);
+        changed = true;
       }
     } catch {
       /* ignore */
     }
   }
-  ghosts.set(player.id, set);
+  if (changed || prev.size === 0) ghosts.set(player.id, next);
+  else ghosts.set(player.id, prev);
 }
 
 function countMaterial(player, material) {
