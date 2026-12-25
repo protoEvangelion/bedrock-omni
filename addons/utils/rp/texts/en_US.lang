@@ -1,5 +1,5 @@
 pack.name=AAA Utils RP
-pack.description=AAA Utils v2.9.0 assets - jetpack model, tool icons, gun, void chest, particles
+pack.description=AAA Utils v2.10.0 assets - jetpack model, tool icons, gun, void chest, particles
 item.utils:jetpack=Jetpack (Aether MK2)
 item.utils:omnitool=Aether Omnitool
 item.utils:roadtool=Road Tool (Aether)
