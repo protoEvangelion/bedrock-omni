@@ -159,3 +159,16 @@ register("utils", "builder_preview_and_build", (test) => {
     test.succeed();
   });
 }).structureName(ARENA).maxTicks(400);
+// ---------------------------------------------------------------- builder dialogue menu
+register("utils", "builder_dialogue_opens", (test) => {
+  const sim = test.spawnSimulatedPlayer({ x: 5, y: 2, z: 2 }, "utils_dlg", SURVIVAL);
+  test.idle(5).then(() => {
+    const dim = test.getDimension();
+    const npc = dim.spawnEntity("minecraft:npc", test.worldBlockLocation({ x: 5, y: 30, z: 5 }));
+    test.assert(!!npc, "an npc entity should be summonable");
+    const res = dim.runCommand(`dialogue open @e[type=npc,c=1] "${sim.name}" utils:builder`);
+    test.assert(res.successCount > 0, `dialogue open should succeed (successCount=${res.successCount})`);
+    sim.disconnect();
+    test.succeed();
+  });
+}).structureName(ARENA).maxTicks(200);
