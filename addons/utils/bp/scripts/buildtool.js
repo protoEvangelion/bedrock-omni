@@ -359,6 +359,7 @@ export function initBuilder() {
     try {
       const player = event.player;
       if (!player) return;
+      if (!player.isSneaking) return; // normal mining when not sneaking
       let held = false;
       try {
         held = holdingTool(player);
@@ -408,6 +409,8 @@ export function initBuilder() {
       const player = event.damagingEntity;
       if (!player || player.typeId !== "minecraft:player") return;
       if (!holdingTool(player)) return;
+      // Only sneak + attack copies the material; plain attack is left alone.
+      if (!player.isSneaking) return;
       copyMaterial(player, event.hitBlock?.typeId);
     } catch {
       /* ignore */
