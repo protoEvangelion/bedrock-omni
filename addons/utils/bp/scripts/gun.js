@@ -64,7 +64,6 @@ function muzzle(player) {
 function fireRound(player) {
   const gun = CONFIG.gun;
 
-  muzzle(player);
   try {
     player.playSound("random.bow", { volume: 0.35, pitch: 1.9 });
   } catch {

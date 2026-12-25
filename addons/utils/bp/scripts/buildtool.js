@@ -189,14 +189,24 @@ function drawGhost(player, targets) {
 function countMaterial(player, material) {
   let total = 0;
   try {
-    const container = player.getComponent("minecraft:inventory")?.container;
-    if (!container) return 0;
+    const inventory = player.getComponent("minecraft:inventory");
+    const container = inventory?.container;
+    if (!container) {
+      console.warn(`[builder] ${player.name}: no inventory component (component=${!!inventory})`);
+      return 0;
+    }
+    const seen = [];
     for (let i = 0; i < container.size; i++) {
       const item = container.getItem(i);
-      if (item && item.typeId === material) total += item.amount;
+      if (!item) continue;
+      if (seen.length < 8) seen.push(`${item.typeId}x${item.amount}`);
+      if (item.typeId === material) total += item.amount;
     }
-  } catch {
-    /* ignore */
+    if (total === 0) {
+      console.warn(`[builder] ${player.name}: wanted ${material}, inventory=[${seen.join(", ")}] (size=${container.size})`);
+    }
+  } catch (err) {
+    console.warn(`[builder] countMaterial failed: ${err}`);
   }
   return total;
 }
@@ -349,7 +359,15 @@ export function initBuilder() {
     try {
       const player = event.player;
       if (!player) return;
-      if (event.itemStack?.typeId !== IDS.buildTool && !holdingTool(player)) return;
+      let held = false;
+      try {
+        held = holdingTool(player);
+      } catch {
+        held = false;
+      }
+      const evItem = event.itemStack?.typeId ?? "none";
+      if (evItem !== IDS.buildTool && !held) return;
+      console.log(`[builder] break-copy ${player.name} block=${event.block?.typeId} ev=${evItem} held=${held}`);
       event.cancel = true;
       const s = st(player);
       const id = event.block?.typeId;
