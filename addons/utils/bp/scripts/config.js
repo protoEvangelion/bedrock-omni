@@ -99,6 +99,13 @@ export const CONFIG = {
     refreshTicks: 40, // re-apply interval for the steady effects
   },
 
+  // Gilded Nether Helmet: fire resistance + piglins cannot hurt you.
+  netherHelmet: {
+    checkTicks: 5,
+    durationTicks: 600,
+    refreshBelowTicks: 400,
+  },
+
   // Lava-Proof Boots: fire resistance while worn on the feet.
   lavaBoots: {
     checkTicks: 5,
@@ -213,6 +220,8 @@ export const IDS = {
   gun: "utils:machinegun",
   lantern: "utils:minerslantern",
   lavaBoots: "utils:lavaboots",
+  netherHelmet: "utils:netherhelmet",
+  goldenDandelion: "utils:goldendandelion",
   aquarium: "utils:aquarium",
   buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",
