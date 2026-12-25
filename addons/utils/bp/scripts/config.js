@@ -104,7 +104,8 @@ export const CONFIG = {
 
   // Builder's Tool
   builder: {
-    previewTicks: 8, // live particle ghost refresh interval
+    previewTicks: 6, // live ghost refresh interval
+    previewBlock: "minecraft:glass", // transparent cube with visible edges
   },
 
   // Void Trash Can: container entity emptied on this interval.
