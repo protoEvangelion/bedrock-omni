@@ -4,15 +4,13 @@
     "scenes": [
       {
         "scene_tag": "utils:builder",
-        "npc_name": "Lumberjack",
+        "npc_name": "Builder",
         "text": "Left-click a block to copy its build material.\nEach shape button also toggles horizontal / vertical.\nSize: (+1 / -1)\nTarget is the block you look at - it live-updates.",
         "buttons": [
           { "name": "Circle  (toggle H / V)", "commands": ["/scriptevent utils:build circle"] },
           { "name": "Rectangle  (toggle H / V)", "commands": ["/scriptevent utils:build rect"] },
           { "name": "Size +1", "commands": ["/scriptevent utils:build sizeup"] },
-          { "name": "Size -1", "commands": ["/scriptevent utils:build sizedown"] },
-          { "name": "Build now", "commands": ["/scriptevent utils:build now"] },
-          { "name": "Close", "commands": [] }
+          { "name": "Size -1", "commands": ["/scriptevent utils:build sizedown"] }
         ]
       }
     ]

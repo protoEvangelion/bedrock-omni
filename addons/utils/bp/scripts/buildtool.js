@@ -387,11 +387,39 @@ export function initBuilder() {
     }
   });
 
+  function copyMaterial(player, id) {
+    if (!id || id === IDS.buildTool || id === CONFIG.builder.previewBlock) return;
+    const s = st(player);
+    s.material = id;
+    const have = countMaterial(player, id);
+    const pretty = id.replace("minecraft:", "").replace(/_/g, " ");
+    try {
+      player.onScreenDisplay.setActionBar(`\u00a7bBlock: ${pretty} \u00a77(${have} in inventory)`);
+      player.sendMessage(`\u00a7bBuild block set to \u00a7f${pretty}\u00a7b (${have} in inventory)`);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // Left-click (tap, hold, sneak or not): hitBlock fires immediately, unlike
+  // breakBlock which only fires when the block actually breaks.
+  world.afterEvents.entityHitBlock.subscribe((event) => {
+    try {
+      const player = event.damagingEntity;
+      if (!player || player.typeId !== "minecraft:player") return;
+      if (!holdingTool(player)) return;
+      copyMaterial(player, event.hitBlock?.typeId);
+    } catch {
+      /* ignore */
+    }
+  });
+
   function onUse(player) {
     const tick = system.currentTick;
     if (lastTrigger.get(player.id) === tick) return;
     lastTrigger.set(player.id, tick);
-    if (player.isSneaking) {
+    if (!player.isSneaking) {
+      // Right trigger builds; sneak + right trigger opens the menu.
       build(player);
       return;
     }
