@@ -99,9 +99,22 @@ function shapeFor(s, anchor, view) {
   return out;
 }
 
+// Blocks the player body occupies: placing a ghost there shoves the player and
+// then the move changes the target, which is what made the preview ping-pong.
+function playerCells(player) {
+  const loc = player.location;
+  const x = Math.floor(loc.x);
+  const y = Math.floor(loc.y);
+  const z = Math.floor(loc.z);
+  return new Set([`${x},${y},${z}`, `${x},${y + 1},${z}`]);
+}
+
 function airTargets(player, shape) {
   const out = [];
+  const body = playerCells(player);
   for (const pos of shape) {
+    const key = `${pos.x},${pos.y},${pos.z}`;
+    if (body.has(key)) continue;
     try {
       const b = player.dimension.getBlock(pos);
       // The ghost blocks are glass: they must still count as placeable, or the
