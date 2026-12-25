@@ -24,6 +24,7 @@ const TESTS = [
   "utils:jetpack_sprint_boosts",
   "utils:jetpack_grounded_walk_stays_grounded",
   "utils:omnitool_instant_mines_5x5",
+  "utils:builder_preview_and_build",
 ];
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));

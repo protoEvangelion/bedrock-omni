@@ -28,13 +28,41 @@ function snapAxis(view) {
 }
 
 function anchorOf(player) {
+  // Prefer the block from the interaction event (always exact). Fall back to a
+  // view raycast for clicks in the air.
+  const s = state.get(player.id);
+  if (s?.anchor && system.currentTick - s.anchorTick <= 20) {
+    try {
+      const dimension = world.getDimension(s.anchorDim);
+      return { x: s.anchor.x, y: s.anchor.y, z: s.anchor.z, dimension };
+    } catch {
+      /* fall through to raycast */
+    }
+  }
   try {
     const hit = player.getBlockFromViewDirection({ maxDistance: 10 })?.block;
-    if (!hit) return undefined;
-    return { x: hit.x, y: hit.y, z: hit.z, dimension: hit.dimension };
+    if (hit) return { x: hit.x, y: hit.y, z: hit.z, dimension: hit.dimension };
   } catch {
-    return undefined;
+    /* fall through */
   }
+  // Nothing in view: anchor on the ground under the player (first solid block
+  // below the feet, up to 4 down).
+  try {
+    const feet = player.location;
+    const dim = player.dimension;
+    for (let down = 1; down <= 4; down++) {
+      const b = dim.getBlock({ x: Math.floor(feet.x), y: Math.floor(feet.y) - down, z: Math.floor(feet.z) });
+      if (b && !b.isAir) return { x: b.x, y: b.y, z: b.z, dimension: dim };
+    }
+  } catch (err) {
+    try {
+      console.log(`[builder] anchor fallback threw: ${err}`);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  return undefined;
 }
 
 function shapeFor(s, anchor, view) {
@@ -117,7 +145,21 @@ function drawPreview(player) {
   const s = st(player);
   const anchor = anchorOf(player);
   clearPreview(player);
-  if (!anchor) return 0;
+  if (!anchor) {
+    try {
+      console.log(`[builder] ${player.name} no anchor in view`);
+    } catch {
+      /* ignore */
+    }
+    return 0;
+  }
+  try {
+    console.log(
+      `[builder] ${player.name} anchor ${anchor.x},${anchor.y},${anchor.z} mode=${s.mode} facing=${s.facing} radius=${s.radius}`,
+    );
+  } catch {
+    /* ignore */
+  }
   const shape = airTargets(player, shapeFor(s, anchor, player.getViewDirection()));
   const set = new Set();
   for (const pos of shape) {
@@ -132,6 +174,11 @@ function drawPreview(player) {
     }
   }
   previews.set(player.id, set);
+  try {
+    console.log(`[builder] ${player.name} preview blocks=${set.size}`);
+  } catch {
+    /* ignore */
+  }
   return set.size;
 }
 
@@ -216,6 +263,11 @@ const MENU = ["Mode", "Facing", "Size +1", "Size -1", "Build", "Close"];
 function openMenu(player) {
   const s = st(player);
   const step = menuStep.get(player.id) ?? 0;
+  try {
+    console.log(`[builder] ${player.name} menu step ${step} (${MENU[step]})`);
+  } catch {
+    /* ignore */
+  }
   const option = MENU[step];
   menuStep.set(player.id, (step + 1) % MENU.length);
 
@@ -285,16 +337,35 @@ export function initBuilder() {
     }
   });
 
+  // Right-click comes in as itemUse (that is the trigger the gun proves works for
+  // custom items); the block-interaction event fires on some clients too, so both
+  // routes call the same handler with a same-tick debounce.
+  const lastTrigger = new Map();
+  function onUse(player, block) {
+    const tick = system.currentTick;
+    if (lastTrigger.get(player.id) === tick) return;
+    lastTrigger.set(player.id, tick);
+    if (block) {
+      const s = st(player);
+      s.anchor = { x: block.x, y: block.y, z: block.z };
+      s.anchorDim = block.dimension.id;
+      s.anchorTick = tick;
+    }
+    try {
+      console.log(`[builder] use ${player.name} sneak=${player.isSneaking}`);
+    } catch {
+      /* ignore */
+    }
+    if (player.isSneaking) build(player);
+    else openMenu(player);
+  }
+
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
     try {
       const player = event.player;
       if (!player) return;
       if (event.itemStack?.typeId !== IDS.buildTool && !holdingTool(player)) return;
-      if (player.isSneaking) {
-        build(player);
-        return;
-      }
-      void openMenu(player);
+      onUse(player, event.block);
     } catch (err) {
       try {
         console.warn(`[builder] interact failed: ${err}`);
@@ -308,7 +379,7 @@ export function initBuilder() {
     try {
       const player = event.source;
       if (!player || event.itemStack?.typeId !== IDS.buildTool) return;
-      if (player.isSneaking) build(player);
+      onUse(player);
     } catch {
       /* ignore */
     }

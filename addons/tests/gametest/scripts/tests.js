@@ -1,4 +1,4 @@
-import { register } from "@minecraft/server-gametest";
+import { LookDuration, register } from "@minecraft/server-gametest";
 import { EquipmentSlot, GameMode, ItemStack } from "@minecraft/server";
 
 const SURVIVAL = GameMode.Survival;
@@ -130,3 +130,32 @@ register("utils", "omnitool_instant_mines_5x5", (test) => {
     test.succeed();
   });
 }).structureName(ARENA).maxTicks(200);
+
+// ---------------------------------------------------------------- builder
+register("utils", "builder_preview_and_build", (test) => {
+  const sim = test.spawnSimulatedPlayer({ x: 5, y: 2, z: 2 }, "utils_builder", SURVIVAL);
+  const equippable = sim.getComponent("minecraft:equippable");
+  sim.setItem(new ItemStack("utils:buildtool", 1), 0, true);
+  sim.lookAtBlock({ x: 5, y: 0, z: 6 }, LookDuration.Instant);
+  test.idle(5).then(() => {
+    // right-click = one menu step, which must also draw the ghost preview
+    sim.useItemInSlot(0);
+    return test.idle(10);
+  }).then(() => {
+    let preview = 0;
+    for (let x = 0; x <= 10; x++) {
+      for (let z = 0; z <= 10; z++) {
+        for (let y = 0; y <= 6; y++) {
+          try {
+            if (test.getBlock({ x, y, z }).typeId === "minecraft:white_stained_glass") preview++;
+          } catch {
+            /* outside the arena */
+          }
+        }
+      }
+    }
+    test.assert(preview > 0, `right-clicking the builder should place a ghost preview (found ${preview})`);
+    sim.disconnect();
+    test.succeed();
+  });
+}).structureName(ARENA).maxTicks(400);
