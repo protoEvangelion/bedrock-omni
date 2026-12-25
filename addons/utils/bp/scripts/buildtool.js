@@ -1,0 +1,313 @@
+import { EquipmentSlot, system, world } from "@minecraft/server";
+import { ActionFormData } from "@minecraft/server-ui";
+import { CONFIG, IDS } from "./config.js";
+
+// ---------------------------------------------------------------------------
+// Builder's Tool
+//
+// Left-click a block: copy its type as the build material.
+// Use: open the menu (mode, facing, size, build). Sneak + use: build now.
+// Preview: white stained glass ghost blocks at the anchor, refreshed whenever
+// the menu closes or the shape changes, using the pointed block as the centre.
+// ---------------------------------------------------------------------------
+
+const state = new Map();
+const previews = new Map();
+
+function st(player) {
+  let s = state.get(player.id);
+  if (!s) {
+    s = { material: "minecraft:stone", mode: "circle", facing: "horizontal", radius: 3, width: 5, length: 8 };
+    state.set(player.id, s);
+  }
+  return s;
+}
+
+function snapAxis(view) {
+  if (Math.abs(view.x) >= Math.abs(view.z)) return { x: view.x >= 0 ? 1 : -1, z: 0 };
+  return { x: 0, z: view.z >= 0 ? 1 : -1 };
+}
+
+function anchorOf(player) {
+  try {
+    const hit = player.getBlockFromViewDirection({ maxDistance: 10 })?.block;
+    if (!hit) return undefined;
+    return { x: hit.x, y: hit.y, z: hit.z, dimension: hit.dimension };
+  } catch {
+    return undefined;
+  }
+}
+
+function shapeFor(s, anchor, view) {
+  const out = [];
+  const d = snapAxis(view);
+  const p = { x: -d.z, z: d.x };
+  const add = (x, y, z) => out.push({ x, y, z });
+
+  if (s.mode === "circle") {
+    const r = s.radius;
+    const rOuter = r + 0.5;
+    const rInner = Math.max(0, r - 0.5);
+    const ring = (cb) => {
+      for (let a = -r; a <= r; a++) {
+        for (let b = -r; b <= r; b++) {
+          const dist = Math.hypot(a, b);
+          if (dist <= rOuter && dist >= rInner) cb(a, b);
+        }
+      }
+    };
+    if (s.facing === "horizontal") {
+      ring((a, b) => add(anchor.x + a, anchor.y, anchor.z + b));
+    } else {
+      const ax = Math.abs(view.x);
+      const ay = Math.abs(view.y);
+      const az = Math.abs(view.z);
+      if (ay >= ax && ay >= az) ring((a, b) => add(anchor.x + a, anchor.y, anchor.z + b));
+      else if (ax >= az) ring((a, b) => add(anchor.x, anchor.y + b, anchor.z + a));
+      else ring((a, b) => add(anchor.x + a, anchor.y + b, anchor.z));
+    }
+    return out;
+  }
+
+  const half = Math.floor(s.width / 2);
+  if (s.facing === "horizontal") {
+    for (let i = 0; i < s.length; i++) {
+      for (let j = -half; j <= half; j++) {
+        add(anchor.x + d.x * i + p.x * j, anchor.y, anchor.z + d.z * i + p.z * j);
+      }
+    }
+  } else {
+    for (let h = 0; h < s.length; h++) {
+      for (let j = -half; j <= half; j++) {
+        add(anchor.x + p.x * j, anchor.y + h, anchor.z + p.z * j);
+      }
+    }
+  }
+  return out;
+}
+
+function airTargets(player, shape) {
+  const out = [];
+  for (const pos of shape) {
+    try {
+      const b = player.dimension.getBlock(pos);
+      if (b && b.isAir) out.push(pos);
+    } catch {
+      /* ignore */
+    }
+  }
+  return out;
+}
+
+function clearPreview(player) {
+  const set = previews.get(player.id);
+  if (!set) return;
+  for (const key of set) {
+    const [x, y, z] = key.split(",").map(Number);
+    try {
+      const b = player.dimension.getBlock({ x, y, z });
+      if (b && b.typeId === CONFIG.builder.previewBlock) b.setType("minecraft:air");
+    } catch {
+      /* ignore */
+    }
+  }
+  previews.delete(player.id);
+}
+
+function drawPreview(player) {
+  const s = st(player);
+  const anchor = anchorOf(player);
+  clearPreview(player);
+  if (!anchor) return 0;
+  const shape = airTargets(player, shapeFor(s, anchor, player.getViewDirection()));
+  const set = new Set();
+  for (const pos of shape) {
+    try {
+      const b = anchor.dimension.getBlock(pos);
+      if (b && b.isAir) {
+        b.setType(CONFIG.builder.previewBlock);
+        set.add(`${pos.x},${pos.y},${pos.z}`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  previews.set(player.id, set);
+  return set.size;
+}
+
+function countMaterial(player, material) {
+  let total = 0;
+  try {
+    const container = player.getComponent("minecraft:inventory")?.container;
+    if (!container) return 0;
+    for (let i = 0; i < container.size; i++) {
+      const item = container.getItem(i);
+      if (item && item.typeId === material) total += item.amount;
+    }
+  } catch {
+    /* ignore */
+  }
+  return total;
+}
+
+function consumeMaterial(player, material, count) {
+  try {
+    const container = player.getComponent("minecraft:inventory")?.container;
+    if (!container) return;
+    for (let i = 0; i < container.size && count > 0; i++) {
+      const item = container.getItem(i);
+      if (!item || item.typeId !== material) continue;
+      const take = Math.min(item.amount, count);
+      item.amount -= take;
+      count -= take;
+      container.setItem(i, item.amount > 0 ? item : undefined);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function build(player) {
+  const s = st(player);
+  const anchor = anchorOf(player);
+  if (!anchor) {
+    player.onScreenDisplay.setActionBar("\u00a7cNo block in view");
+    return;
+  }
+  const targets = airTargets(player, shapeFor(s, anchor, player.getViewDirection()));
+  const need = targets.length;
+  const have = countMaterial(player, s.material);
+  if (need === 0) {
+    player.onScreenDisplay.setActionBar("\u00a7eNothing to place (no air in that shape)");
+    return;
+  }
+  if (have < need) {
+    player.onScreenDisplay.setActionBar(
+      `\u00a7cNeed ${need} ${s.material.replace("minecraft:", "").replace(/_/g, " ")}, you have ${have}`,
+    );
+    return;
+  }
+  clearPreview(player);
+  let placed = 0;
+  for (const pos of targets) {
+    try {
+      const b = anchor.dimension.getBlock(pos);
+      if (b && (b.isAir || b.typeId === CONFIG.builder.previewBlock)) {
+        b.setType(s.material);
+        placed++;
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  consumeMaterial(player, s.material, placed);
+  player.onScreenDisplay.setActionBar(
+    `\u00a7aBuilt ${placed} ${s.material.replace("minecraft:", "").replace(/_/g, " ")}`,
+  );
+}
+
+async function openMenu(player) {
+  const s = st(player);
+  const form = new ActionFormData()
+    .title("Builder's Tool")
+    .body(
+      `Block: ${s.material.replace("minecraft:", "")}\nMode: ${s.mode.toUpperCase()}\nFacing: ${s.facing}\nSize: ${
+        s.mode === "circle" ? "radius " + s.radius : s.width + " x " + s.length
+      }`,
+    )
+    .button(`Mode: ${s.mode.toUpperCase()}`)
+    .button(`Facing: ${s.facing.toUpperCase()}`)
+    .button("Size +1")
+    .button("Size -1")
+    .button("Build now")
+    .button("Close");
+  const res = await form.show(player);
+  if (res.canceled) {
+    drawPreview(player);
+    return;
+  }
+  if (res.selection === 0) s.mode = s.mode === "circle" ? "rect" : "circle";
+  else if (res.selection === 1) s.facing = s.facing === "horizontal" ? "vertical" : "horizontal";
+  else if (res.selection === 2) {
+    if (s.mode === "circle") s.radius++;
+    else {
+      s.width += 1;
+      s.length += 1;
+    }
+  } else if (res.selection === 3) {
+    if (s.mode === "circle") s.radius = Math.max(1, s.radius - 1);
+    else {
+      s.width = Math.max(1, s.width - 1);
+      s.length = Math.max(1, s.length - 1);
+    }
+  } else if (res.selection === 4) {
+    build(player);
+    drawPreview(player);
+    return;
+  }
+  drawPreview(player);
+}
+
+function holdingTool(player) {
+  try {
+    const equippable = player.getComponent("minecraft:equippable");
+    return equippable?.getEquipment(EquipmentSlot.Mainhand)?.typeId === IDS.buildTool;
+  } catch {
+    return false;
+  }
+}
+
+export function initBuilder() {
+  world.beforeEvents.playerBreakBlock.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player) return;
+      if (event.itemStack?.typeId !== IDS.buildTool && !holdingTool(player)) return;
+      event.cancel = true;
+      const s = st(player);
+      const id = event.block?.typeId;
+      if (id && id !== IDS.buildTool) {
+        s.material = id;
+        try {
+          player.onScreenDisplay.setActionBar(
+            `\u00a7bMaterial: ${id.replace("minecraft:", "").replace(/_/g, " ")}`,
+          );
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player) return;
+      if (event.itemStack?.typeId !== IDS.buildTool && !holdingTool(player)) return;
+      if (player.isSneaking) {
+        build(player);
+        return;
+      }
+      void openMenu(player);
+    } catch (err) {
+      try {
+        console.warn(`[builder] interact failed: ${err}`);
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+
+  world.afterEvents.itemUse.subscribe((event) => {
+    try {
+      const player = event.source;
+      if (!player || event.itemStack?.typeId !== IDS.buildTool) return;
+      if (player.isSneaking) build(player);
+    } catch {
+      /* ignore */
+    }
+  });
+}

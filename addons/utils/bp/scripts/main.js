@@ -341,3 +341,100 @@ function initLocate() {
 
 
 initLocate();
+
+// ---------------------------------------------------------------------------
+// World snapshot diff (automation helper, no LLM needed):
+//   /scriptevent utils:snap save <name> <radius>   store the blocks around you
+//   /scriptevent utils:snap diff <name> <radius>   compare now against that store
+// Output is a +added / -removed / ~changed summary plus the first few samples in
+// the server log, so a build can be verified as a plain assertion.
+// ---------------------------------------------------------------------------
+function scanRegion(dimension, centre, radius) {
+  const map = {};
+  const cx = Math.floor(centre.x);
+  const cy = Math.floor(centre.y);
+  const cz = Math.floor(centre.z);
+  for (let dx = -radius; dx <= radius; dx++) {
+    for (let dz = -radius; dz <= radius; dz++) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        const y = cy + dy;
+        if (y < -64 || y > 320) continue;
+        let block;
+        try {
+          block = dimension.getBlock({ x: cx + dx, y, z: cz + dz });
+        } catch {
+          continue;
+        }
+        if (!block || block.isAir) continue;
+        map[`${cx + dx},${y},${cz + dz}`] = block.typeId;
+      }
+    }
+  }
+  return map;
+}
+
+function initSnap() {
+  system.afterEvents.scriptEventReceive.subscribe((event) => {
+    try {
+      if (event.id !== "utils:snap") return;
+      const parts = (event.message || "").trim().split(/\s+/);
+      const action = parts[0];
+      const name = parts[1] || "default";
+      const radius = Math.max(1, Math.min(Number(parts[2]) > 0 ? Number(parts[2]) : 6, 10));
+      const player =
+        event.initiator?.typeId === "minecraft:player" ? event.initiator : world.getAllPlayers()[0];
+      if (!player) {
+        console.warn("[snap] no player online to anchor the region on");
+        return;
+      }
+      const key = "ut_snap_" + name;
+      system.runTimeout(() => {
+        try {
+          const now = scanRegion(player.dimension, player.location, radius);
+          if (action === "save") {
+            world.setDynamicProperty(key, JSON.stringify(now));
+            console.log(`[snap] saved ${Object.keys(now).length} blocks as '${name}' (r=${radius})`);
+            return;
+          }
+          if (action === "diff") {
+            const raw = world.getDynamicProperty(key);
+            if (typeof raw !== "string") {
+              console.warn(`[snap] no snapshot named '${name}'`);
+              return;
+            }
+            const before = JSON.parse(raw);
+            let added = 0;
+            let removed = 0;
+            let changed = 0;
+            const samples = [];
+            for (const k in now) {
+              if (!(k in before)) {
+                added++;
+                if (samples.length < 8) samples.push(`+ ${k} ${now[k]}`);
+              } else if (before[k] !== now[k]) {
+                changed++;
+                if (samples.length < 8) samples.push(`~ ${k} ${before[k]} -> ${now[k]}`);
+              }
+            }
+            for (const k in before) {
+              if (!(k in now)) {
+                removed++;
+                if (samples.length < 8) samples.push(`- ${k} ${before[k]}`);
+              }
+            }
+            console.log(`[snap] diff '${name}': +${added} -${removed} ~${changed}`);
+            for (const line of samples) console.log(`[snap] ${line}`);
+            return;
+          }
+          console.warn("[snap] usage: save <name> <radius> | diff <name> <radius>");
+        } catch (err) {
+          console.warn(`[snap] failed: ${err}`);
+        }
+      }, 1);
+    } catch {
+      /* ignore */
+    }
+  });
+}
+
+initSnap();
