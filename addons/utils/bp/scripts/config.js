@@ -139,7 +139,7 @@ export const CONFIG = {
 
   // Aether Machine Gun: hitscan burst, no ammo, durability per round.
   gun: {
-    damagePerRound: 4, // 2 hearts per round
+    damagePerRound: 8, // 4 hearts per round
     roundsPerBurst: 6, // one trigger pull = 6 rounds
     ticksBetweenRounds: 2, // 10 rounds/second
     cooldownTicks: 3, // min gap between trigger pulls
