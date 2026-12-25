@@ -336,24 +336,23 @@ function freshGunPlayer() {
 
 test("the machine gun fires a whole burst on one trigger pull", () => {
   const player = freshGunPlayer();
-  const before = state.particles.length;
+  const before = state.sounds.length;
   emit("after:itemUse", { source: player, itemStack: { typeId: "utils:machinegun" } });
   advance(CONFIG.gun.roundsPerBurst * CONFIG.gun.ticksBetweenRounds + 4);
-  const shots = state.particles.length - before;
-  assert.ok(shots >= CONFIG.gun.roundsPerBurst, `expected at least ${CONFIG.gun.roundsPerBurst} muzzle particles, got ${shots}`);
-  assert.ok(state.sounds.some((s) => s.id === "random.bow"), "each round should play the shot sound");
+  const shots = state.sounds.slice(before).filter((s) => s.id === "random.bow").length;
+  assert.ok(shots >= CONFIG.gun.roundsPerBurst, `expected ${CONFIG.gun.roundsPerBurst} shot sounds, got ${shots}`);
 });
 
 test("the machine gun also fires from the block-interaction trigger", () => {
   const player = freshGunPlayer();
-  const before = state.particles.length;
+  const before = state.sounds.length;
   emit("after:playerInteractWithBlock", {
     player,
     itemStack: { typeId: "utils:machinegun" },
     block: { x: 0, y: 0, z: 0 },
   });
   advance(CONFIG.gun.roundsPerBurst * CONFIG.gun.ticksBetweenRounds + 4);
-  assert.ok(state.particles.length - before >= CONFIG.gun.roundsPerBurst, "interaction must start a burst too");
+  assert.ok(state.sounds.slice(before).filter((s) => s.id === "random.bow").length >= CONFIG.gun.roundsPerBurst, "interaction must start a burst too");
 });
 
 test("the machine gun stops firing when it is not held", () => {
