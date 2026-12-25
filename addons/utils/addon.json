@@ -1,7 +1,7 @@
 {
   "id": "utils",
   "name": "AAA Utils",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Aether MK2 jetpack, Aether Omnitool (5x5 mining, tree felling), Road Tool and Void Chest. All items live in the utils: namespace.",
   "author": "daisy",
   "packs": {

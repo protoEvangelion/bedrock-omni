@@ -22,6 +22,9 @@
     },
     "trashcan": {
       "textures": "textures/items/trashcan"
+    },
+    "buildtool": {
+      "textures": "textures/items/buildtool"
     }
   }
 }
