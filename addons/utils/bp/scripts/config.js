@@ -99,6 +99,13 @@ export const CONFIG = {
     refreshTicks: 40, // re-apply interval for the steady effects
   },
 
+  // Lava-Proof Boots: fire resistance while worn on the feet.
+  lavaBoots: {
+    checkTicks: 5,
+    durationTicks: 600,
+    refreshBelowTicks: 400,
+  },
+
   // Miner's Lantern: night vision while it is in either hand.
   lantern: {
     checkTicks: 5, // how often hands are checked
@@ -205,6 +212,7 @@ export const IDS = {
   legacyItem: "jetpack:jetpack",
   gun: "utils:machinegun",
   lantern: "utils:minerslantern",
+  lavaBoots: "utils:lavaboots",
   aquarium: "utils:aquarium",
   buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",

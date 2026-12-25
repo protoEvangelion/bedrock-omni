@@ -25,6 +25,9 @@
     },
     "buildtool": {
       "textures": "textures/items/buildtool"
+    },
+    "lavaboots": {
+      "textures": "textures/items/lavaboots"
     }
   }
 }
