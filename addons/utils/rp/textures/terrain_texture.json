@@ -4,8 +4,7 @@
   "padding": 8,
   "num_mip_levels": 4,
   "texture_data": {
-    "voidchest": {
-      "textures": "textures/blocks/voidchest"
-    }
+    "voidchest": { "textures": "textures/blocks/voidchest" },
+    "highlight": { "textures": "textures/blocks/highlight" }
   }
 }

@@ -1,4 +1,4 @@
-import { EquipmentSlot, system, world } from "@minecraft/server";
+import { BlockPermutation, EquipmentSlot, system, world } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
@@ -171,7 +171,11 @@ function drawGhost(player, targets) {
     try {
       const b = player.dimension.getBlock({ x, y, z });
       if (b && b.isAir) {
-        b.setType(CONFIG.builder.previewBlock);
+        try {
+          b.setPermutation(BlockPermutation.resolve(CONFIG.builder.previewBlock));
+        } catch {
+          b.setType(CONFIG.builder.previewBlock);
+        }
         changed = true;
       }
     } catch {
