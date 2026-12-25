@@ -102,6 +102,11 @@ export const CONFIG = {
     refreshBelowTicks: 400,
   },
 
+  // Builder's Tool
+  builder: {
+    previewBlock: "minecraft:white_stained_glass",
+  },
+
   // Void Trash Can: container entity emptied on this interval.
   trashcan: {
     pollTicks: 5,
@@ -194,6 +199,7 @@ export const IDS = {
   gun: "utils:machinegun",
   lantern: "utils:minerslantern",
   aquarium: "utils:aquarium",
+  buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",
   trashcanEntity: "utils:trashcan",
   // Per-player on/off switch for the whole engine.

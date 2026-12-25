@@ -19,6 +19,7 @@ import { initGun } from "./gun.js";
 import { initLantern } from "./lantern.js";
 import { initAquarium } from "./aquarium.js";
 import { initTrashCan } from "./trashcan.js";
+import { initBuilder } from "./buildtool.js";
 
 // All of these work off events, so they only need subscribing.
 initOmnitool();
@@ -28,6 +29,7 @@ initGun();
 initLantern();
 initAquarium();
 initTrashCan();
+initBuilder();
 
 // ---------------------------------------------------------------------------
 // The item identifiers moved from `jetpack:` to `utils:`. Swap any old jetpack
