@@ -40,6 +40,11 @@ export function reset() {
   state.tick = 0;
 }
 
+export class BlockPermutation {
+  constructor(id) { this.id = id; }
+  static resolve(id) { return new BlockPermutation(id); }
+}
+
 export const EquipmentSlot = {
   Head: "Head",
   Chest: "Chest",
