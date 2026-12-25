@@ -359,7 +359,6 @@ export function initBuilder() {
     try {
       const player = event.player;
       if (!player) return;
-      if (!player.isSneaking) return; // normal mining when not sneaking
       let held = false;
       try {
         held = holdingTool(player);
@@ -368,21 +367,11 @@ export function initBuilder() {
       }
       const evItem = event.itemStack?.typeId ?? "none";
       if (evItem !== IDS.buildTool && !held) return;
-      console.log(`[builder] break-copy ${player.name} block=${event.block?.typeId} ev=${evItem} held=${held}`);
+      // Never actually break a block with the builder tool: sneak = select,
+      // plain attack = build.
       event.cancel = true;
-      const s = st(player);
-      const id = event.block?.typeId;
-      if (id && id !== IDS.buildTool && id !== CONFIG.builder.previewBlock) {
-        s.material = id;
-        const have = countMaterial(player, id);
-        const pretty = id.replace("minecraft:", "").replace(/_/g, " ");
-        try {
-          player.onScreenDisplay.setActionBar(`\u00a7bBlock: ${pretty} \u00a77(${have} in inventory)`);
-          player.sendMessage(`\u00a7bBuild block set to \u00a7f${pretty}\u00a7b (${have} in inventory)`);
-        } catch {
-          /* ignore */
-        }
-      }
+      if (player.isSneaking) copyMaterial(player, event.block?.typeId);
+      else build(player);
     } catch {
       /* ignore */
     }
@@ -404,26 +393,34 @@ export function initBuilder() {
 
   // Left-click (tap, hold, sneak or not): hitBlock fires immediately, unlike
   // breakBlock which only fires when the block actually breaks.
+  // Right trigger (attack): build. Sneak + attack: select the block as material.
   world.afterEvents.entityHitBlock.subscribe((event) => {
     try {
       const player = event.damagingEntity;
       if (!player || player.typeId !== "minecraft:player") return;
       if (!holdingTool(player)) return;
-      // Only sneak + attack copies the material; plain attack is left alone.
-      if (!player.isSneaking) return;
-      copyMaterial(player, event.hitBlock?.typeId);
+      if (player.isSneaking) copyMaterial(player, event.hitBlock?.typeId);
+      else build(player);
     } catch {
       /* ignore */
     }
   });
 
+  // Left trigger (use): open the menu. Sneak + use: select the block you look at.
   function onUse(player) {
     const tick = system.currentTick;
     if (lastTrigger.get(player.id) === tick) return;
     lastTrigger.set(player.id, tick);
-    if (!player.isSneaking) {
-      // Right trigger builds; sneak + right trigger opens the menu.
-      build(player);
+    if (player.isSneaking) {
+      const anchor = lookAnchor(player);
+      if (anchor) {
+        try {
+          const b = player.dimension.getBlock(anchor);
+          if (b) copyMaterial(player, b.typeId);
+        } catch {
+          /* ignore */
+        }
+      }
       return;
     }
     // Show the selected material while the menu opens: the NPC dialogue is
