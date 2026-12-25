@@ -144,7 +144,7 @@ export const CONFIG = {
     ticksBetweenRounds: 2, // 10 rounds/second
     cooldownTicks: 3, // min gap between trigger pulls
     range: 48,
-    knockback: 0.35,
+    knockback: 0.12, // reduced punch
     durabilityPerRound: 1,
   },
 
