@@ -353,12 +353,13 @@ export function initBuilder() {
       event.cancel = true;
       const s = st(player);
       const id = event.block?.typeId;
-      if (id && id !== IDS.buildTool) {
+      if (id && id !== IDS.buildTool && id !== CONFIG.builder.previewBlock) {
         s.material = id;
+        const have = countMaterial(player, id);
+        const pretty = id.replace("minecraft:", "").replace(/_/g, " ");
         try {
-          player.onScreenDisplay.setActionBar(
-            `\u00a7bMaterial: ${id.replace("minecraft:", "").replace(/_/g, " ")}`,
-          );
+          player.onScreenDisplay.setActionBar(`\u00a7bBlock: ${pretty} \u00a77(${have} in inventory)`);
+          player.sendMessage(`\u00a7bBuild block set to \u00a7f${pretty}\u00a7b (${have} in inventory)`);
         } catch {
           /* ignore */
         }
@@ -377,12 +378,16 @@ export function initBuilder() {
       return;
     }
     // Show the selected material while the menu opens: the NPC dialogue is
-    // static text and cannot render an item icon.
+    // static text and cannot render an item icon, so the current block is
+    // announced in chat + action bar every time the menu opens.
     try {
       const s = st(player);
+      const pretty = s.material.replace("minecraft:", "").replace(/_/g, " ");
+      const have = countMaterial(player, s.material);
       player.onScreenDisplay.setActionBar(
-        `\u00a7bMaterial: ${s.material.replace("minecraft:", "").replace(/_/g, " ")}\u00a7r | ${s.mode.toUpperCase()} ${s.facing}`,
+        `\u00a7bBlock: ${pretty} (${have})\u00a7r | ${s.mode.toUpperCase()} ${s.facing}`,
       );
+      player.sendMessage(`\u00a7bMenu: block \u00a7f${pretty}\u00a7b (${have}) | ${s.mode} ${s.facing}`);
     } catch {
       /* ignore */
     }
