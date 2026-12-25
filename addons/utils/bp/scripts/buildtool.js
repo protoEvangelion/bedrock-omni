@@ -84,9 +84,11 @@ function shapeFor(s, anchor, view) {
 
   const half = Math.floor(s.width / 2);
   if (s.facing === "horizontal") {
+    // Horizontal shapes sit on top of the block you aim at, same as circles.
+    const ay = anchor.y + 1;
     for (let i = 0; i < s.length; i++) {
       for (let j = -half; j <= half; j++) {
-        add(anchor.x + d.x * i + p.x * j, anchor.y, anchor.z + d.z * i + p.z * j);
+        add(anchor.x + d.x * i + p.x * j, ay, anchor.z + d.z * i + p.z * j);
       }
     }
   } else {

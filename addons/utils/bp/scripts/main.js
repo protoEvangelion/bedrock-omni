@@ -21,6 +21,7 @@ import { initAquarium } from "./aquarium.js";
 import { initTrashCan } from "./trashcan.js";
 import { initBuilder } from "./buildtool.js";
 import { initLavaBoots } from "./lavaboots.js";
+import { initNetherHelmet } from "./netherhelmet.js";
 
 // All of these work off events, so they only need subscribing.
 initOmnitool();
@@ -32,6 +33,7 @@ initAquarium();
 initTrashCan();
 initBuilder();
 initLavaBoots();
+initNetherHelmet();
 
 // ---------------------------------------------------------------------------
 // The item identifiers moved from `jetpack:` to `utils:`. Swap any old jetpack

@@ -28,6 +28,12 @@
     },
     "lavaboots": {
       "textures": "textures/items/lavaboots"
+    },
+    "goldendandelion": {
+      "textures": "textures/items/goldendandelion"
+    },
+    "netherhelmet": {
+      "textures": "textures/items/netherhelmet"
     }
   }
 }
