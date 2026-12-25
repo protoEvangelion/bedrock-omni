@@ -241,3 +241,101 @@ world.afterEvents.playerLeave.subscribe((event) => {
     /* ignore */
   }
 });
+
+// Amethyst finder (dev helper): /scriptevent utils:find_amethyst [radius]
+// Scans a coarse 3D grid around the player for amethyst blocks and reports the
+// two nearest clusters to the console. Geodes are ~10 blocks across, so a step
+// of 3 rarely misses one, and it keeps the block lookups to a few hundred k.
+// ---------------------------------------------------------------------------
+
+const AMETHYST = new Set([
+  "minecraft:amethyst_cluster",
+  "minecraft:large_amethyst_bud",
+  "minecraft:medium_amethyst_bud",
+  "minecraft:small_amethyst_bud",
+  "minecraft:budding_amethyst",
+  "minecraft:amethyst_block",
+]);
+
+let scanning = false;
+
+function findNear(player, radius) {
+  const dimension = player.dimension;
+  const origin = player.location;
+  const found = new Map(); // rounded coords -> typeId
+  const step = 3;
+
+  for (let dx = -radius; dx <= radius; dx += step) {
+    for (let dz = -radius; dz <= radius; dz += step) {
+      for (let y = Math.max(-64, Math.floor(origin.y) - 70); y <= Math.min(64, Math.floor(origin.y) + 20); y += step) {
+        let block;
+        try {
+          block = dimension.getBlock({ x: Math.floor(origin.x + dx), y, z: Math.floor(origin.z + dz) });
+        } catch {
+          continue;
+        }
+        if (!block || block.isAir) continue;
+        if (!AMETHYST.has(block.typeId)) continue;
+        const key = `${block.x},${y},${block.z}`;
+        if (!found.has(key)) found.set(key, block.typeId);
+      }
+    }
+  }
+
+  const list = [...found.entries()].map(([key, type]) => {
+    const [x, y, z] = key.split(",").map(Number);
+    return { x, y, z, type, dist: Math.hypot(x - origin.x, y - origin.y, z - origin.z) };
+  });
+  list.sort((a, b) => a.dist - b.dist);
+  return list.slice(0, 6);
+}
+
+function initLocate() {
+  system.afterEvents.scriptEventReceive.subscribe((event) => {
+    try {
+      if (event.id !== "utils:find_amethyst") return;
+      const message = (event.message || "").trim();
+      const radius = Number(message) > 0 ? Math.min(Number(message), 250) : 96;
+      const players = world.getAllPlayers();
+      const target = event.initiator?.typeId === "minecraft:player" ? event.initiator : players[0];
+      if (!target) {
+        console.warn("[locate] no player online");
+        return;
+      }
+      if (scanning) {
+        console.warn("[locate] scan already running");
+        return;
+      }
+      scanning = true;
+      console.log(`[locate] scanning ${radius} blocks around ${target.name}...`);
+      // yield first so the console reacts before the blocking scan
+      system.runTimeout(() => {
+        try {
+          const hits = findNear(target, radius);
+          if (hits.length === 0) {
+            console.log(`[locate] nothing found within ${radius} blocks`);
+          } else {
+            for (const hit of hits.slice(0, 2)) {
+              console.log(
+                `[locate] amethyst at ${hit.x} ${hit.y} ${hit.z} (${hit.type.replace("minecraft:", "")}, ${hit.dist.toFixed(0)} blocks)`,
+              );
+            }
+          }
+        } catch (err) {
+          console.warn(`[locate] scan failed: ${err}`);
+        } finally {
+          scanning = false;
+        }
+      }, 2);
+    } catch (err) {
+      try {
+        console.warn(`[locate] handler failed: ${err}`);
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+}
+
+
+initLocate();
