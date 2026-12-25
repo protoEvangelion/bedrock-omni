@@ -260,6 +260,10 @@ export const world = {
   sendMessage: () => {},
   beforeEvents: {
     entityHurt: { subscribe: (cb) => (handlers("before:entityHurt").push(cb), cb), unsubscribe() {} },
+    playerBreakBlock: {
+      subscribe: (cb) => (handlers("before:playerBreakBlock").push(cb), cb),
+      unsubscribe() {},
+    },
   },
   afterEvents: {
     entityHitEntity: { subscribe: (cb) => (handlers("after:entityHitEntity").push(cb), cb), unsubscribe() {} },
