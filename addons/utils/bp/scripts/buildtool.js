@@ -112,27 +112,40 @@ function airTargets(player, shape) {
   return out;
 }
 
-// Highlight preview: crit particles on the four corners of every target block,
-// top and bottom - reads as an outlined ghost without placing any blocks.
-function drawPreviewParticles(player, targets) {
-  const dim = player.dimension;
-  const step = targets.length > 60 ? 2 : 1;
-  for (let i = 0; i < targets.length; i += step) {
-    const t = targets[i];
+// Ghost preview: clear glass blocks (transparent, with visible edges) placed in
+// air wherever the build would go. No particles.
+const ghosts = new Map(); // playerId -> Set of "x,y,z"
+
+function clearGhost(player) {
+  const set = ghosts.get(player.id);
+  if (!set) return;
+  for (const key of set) {
+    const [x, y, z] = key.split(",").map(Number);
     try {
-      for (const [dx, dz] of [
-        [0, 0],
-        [1, 0],
-        [0, 1],
-        [1, 1],
-      ]) {
-        dim.spawnParticle("minecraft:basic_crit_particle", { x: t.x + dx, y: t.y + 0.08, z: t.z + dz });
-        dim.spawnParticle("minecraft:basic_crit_particle", { x: t.x + dx, y: t.y + 0.92, z: t.z + dz });
-      }
+      const b = player.dimension.getBlock({ x, y, z });
+      if (b && b.typeId === CONFIG.builder.previewBlock) b.setType("minecraft:air");
     } catch {
-      /* particle errors never break the tool */
+      /* ignore */
     }
   }
+  ghosts.delete(player.id);
+}
+
+function drawGhost(player, targets) {
+  clearGhost(player);
+  const set = new Set();
+  for (const t of targets) {
+    try {
+      const b = player.dimension.getBlock(t);
+      if (b && b.isAir) {
+        b.setType(CONFIG.builder.previewBlock);
+        set.add(`${t.x},${t.y},${t.z}`);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  ghosts.set(player.id, set);
 }
 
 function countMaterial(player, material) {
@@ -170,6 +183,7 @@ function consumeMaterial(player, material, count) {
 function build(player) {
   const s = st(player);
   const anchor = lookAnchor(player);
+  clearGhost(player);
   if (!anchor) {
     player.onScreenDisplay.setActionBar("\u00a7cNo block in view");
     return;
@@ -324,6 +338,16 @@ export function initBuilder() {
       build(player);
       return;
     }
+    // Show the selected material while the menu opens: the NPC dialogue is
+    // static text and cannot render an item icon.
+    try {
+      const s = st(player);
+      player.onScreenDisplay.setActionBar(
+        `\u00a7bMaterial: ${s.material.replace("minecraft:", "").replace(/_/g, " ")}\u00a7r | ${s.mode.toUpperCase()} ${s.facing}`,
+      );
+    } catch {
+      /* ignore */
+    }
     openDialogue(player);
   }
 
@@ -357,11 +381,17 @@ export function initBuilder() {
   system.runInterval(() => {
     for (const player of world.getAllPlayers()) {
       try {
-        if (!holdingTool(player)) continue;
+        if (!holdingTool(player)) {
+          clearGhost(player);
+          continue;
+        }
         const anchor = lookAnchor(player);
-        if (!anchor) continue;
+        if (!anchor) {
+          clearGhost(player);
+          continue;
+        }
         const s = st(player);
-        drawPreviewParticles(player, airTargets(player, shapeFor(s, anchor, player.getViewDirection())));
+        drawGhost(player, airTargets(player, shapeFor(s, anchor, player.getViewDirection())));
       } catch {
         /* ignore */
       }
