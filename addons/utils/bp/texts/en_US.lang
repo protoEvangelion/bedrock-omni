@@ -1,5 +1,5 @@
 pack.name=AAA Utils BP
-pack.description=AAA Utils v2.10.0 - jetpack + omnitool + road tool + void chest + machine gun
+pack.description=AAA Utils v2.11.0 - jetpack + omnitool + road tool + void chest + machine gun
 item.utils:jetpack=Jetpack (Aether MK2)
 item.utils:omnitool=Aether Omnitool
 item.utils:roadtool=Road Tool (Aether)
