@@ -282,6 +282,7 @@ export const world = {
       unsubscribe() {},
     },
     playerPlaceBlock: { subscribe: (cb) => (handlers("after:playerPlaceBlock").push(cb), cb), unsubscribe() {} },
+    entityHitBlock: { subscribe: (cb) => (handlers("after:entityHitBlock").push(cb), cb), unsubscribe() {} },
   },
 };
 
