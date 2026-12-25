@@ -23,7 +23,7 @@
         "destroy_speeds": [
           {
             "block": {
-              "tags": "q.any_tag('stone', 'metal', 'wood', 'log', 'planks', 'dirt', 'sand', 'gravel', 'grass', 'plant', 'leaves', 'snow', 'ice', 'stone_pick_diggable', 'iron_pick_diggable', 'diamond_pick_diggable', 'gold_pick_diggable', 'netherite_pick_diggable', 'wood_pick_diggable', 'stone_tool_material', 'wood_tool_material', 'gold_tool_material', 'iron_tool_material', 'diamond_tool_material', 'netherite_tool_material')"
+              "tags": "q.any_tag('stone', 'metal', 'wood', 'log', 'planks', 'dirt', 'sand', 'gravel', 'grass', 'plant', 'leaves', 'snow', 'ice', 'glass', 'amethyst', 'wool', 'carpet', 'terracotta', 'concrete', 'copper', 'clay', 'sculk', 'moss', 'vine', 'coral', 'stone_pick_diggable', 'iron_pick_diggable', 'diamond_pick_diggable', 'gold_pick_diggable', 'netherite_pick_diggable', 'wood_pick_diggable', 'stone_tool_material', 'wood_tool_material', 'gold_tool_material', 'iron_tool_material', 'diamond_tool_material', 'netherite_tool_material')"
             },
             "speed": 35
           },
