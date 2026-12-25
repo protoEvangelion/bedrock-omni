@@ -16,3 +16,13 @@
 - If a change needs content JSON (items, blocks, entities, recipes, textures, manifests) or a pack
   version bump, do the edit, commit it, and tell the owner that a restart is required and why, then
   wait. Do not reboot on your own initiative.
+
+## LAN discovery: UDP 7551 and the Windows Minecraft client
+
+- BDS announces the world on **UDP 7551**. Only ONE process can hold it.
+- The **Windows Minecraft client (Minecraft.Windows.exe) grabs 7551 too**. If it is open on the server
+  machine, BDS cannot bind 7551 and the world silently disappears from the Worlds tab for everyone
+  (console and PC) - no error in the log. Restarting BDS while the client is still open does not help.
+- Rule: close the Windows client (quit the app, not just the world), then restart BDS. Verify with
+  `netstat -ano | findstr 7551` -> the owning pid must be bedrock_server.exe.
+- Also learned: a world 'not showing up' is almost never the packs or the experiment flags.

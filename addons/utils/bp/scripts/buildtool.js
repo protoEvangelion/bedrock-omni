@@ -1,4 +1,5 @@
 import { EquipmentSlot, system, world } from "@minecraft/server";
+import { ActionFormData } from "@minecraft/server-ui";
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
@@ -206,48 +207,43 @@ function build(player) {
   );
 }
 
-// Text menu: each use advances through Mode / Facing / Size up / Size down /
-// Build / Close and applies that option, showing the result on the action bar.
-// (server-ui forms need the Beta APIs experiment, which broke console joins, so
-// this stays plain script.)
-const menuStep = new Map();
-const MENU = ["Mode", "Facing", "Size +1", "Size -1", "Build", "Close"];
-
-function openMenu(player) {
+async function openMenu(player) {
   const s = st(player);
-  const step = menuStep.get(player.id) ?? 0;
-  const option = MENU[step];
-  menuStep.set(player.id, (step + 1) % MENU.length);
-
-  if (option === "Mode") s.mode = s.mode === "circle" ? "rect" : "circle";
-  else if (option === "Facing") s.facing = s.facing === "horizontal" ? "vertical" : "horizontal";
-  else if (option === "Size +1") {
+  const size = s.mode === "circle" ? "radius " + s.radius : s.width + " x " + s.length;
+  const form = new ActionFormData()
+    .title("Builder's Tool")
+    .body(
+      `Block: ${s.material.replace("minecraft:", "")}\nMode: ${s.mode.toUpperCase()}\nFacing: ${s.facing}\nSize: ${size}`,
+    )
+    .button(`Mode: ${s.mode.toUpperCase()}`)
+    .button(`Facing: ${s.facing.toUpperCase()}`)
+    .button("Size +1")
+    .button("Size -1")
+    .button("Build now")
+    .button("Close");
+  const res = await form.show(player);
+  if (res.canceled) {
+    drawPreview(player);
+    return;
+  }
+  if (res.selection === 0) s.mode = s.mode === "circle" ? "rect" : "circle";
+  else if (res.selection === 1) s.facing = s.facing === "horizontal" ? "vertical" : "horizontal";
+  else if (res.selection === 2) {
     if (s.mode === "circle") s.radius++;
     else {
       s.width += 1;
       s.length += 1;
     }
-  } else if (option === "Size -1") {
+  } else if (res.selection === 3) {
     if (s.mode === "circle") s.radius = Math.max(1, s.radius - 1);
     else {
       s.width = Math.max(1, s.width - 1);
       s.length = Math.max(1, s.length - 1);
     }
-  } else if (option === "Build") {
+  } else if (res.selection === 4) {
     build(player);
     drawPreview(player);
     return;
-  } else {
-    menuStep.set(player.id, 0);
-  }
-
-  const size = s.mode === "circle" ? "radius " + s.radius : s.width + " x " + s.length;
-  try {
-    player.onScreenDisplay.setActionBar(
-      `\u00a7b${option}\u00a7r | ${s.mode.toUpperCase()} ${s.facing} ${size} | next: ${MENU[menuStep.get(player.id)]}`,
-    );
-  } catch {
-    /* ignore */
   }
   drawPreview(player);
 }
