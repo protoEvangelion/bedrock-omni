@@ -26,3 +26,21 @@
 - Rule: close the Windows client (quit the app, not just the world), then restart BDS. Verify with
   `netstat -ano | findstr 7551` -> the owning pid must be bedrock_server.exe.
 - Also learned: a world 'not showing up' is almost never the packs or the experiment flags.
+
+## Testing the addon (run before every deploy)
+
+Node is portable at `C:\Users\jaycg\tools\node22\node-v22.14.0-win-x64\node.exe`.
+
+1. Static lint - `tests/lint.mjs`: durability > 32767, missing icon/texture keys, undeclared `IDS.*`, bad recipes, manifest version drift, BOMs.
+2. Headless behaviour - `tests/run.mjs`: pack scripts against a fake @minecraft/server (jetpack physics, gun burst, lantern).
+3. In-game GameTest - `tests/gametest-run.mjs`: ~50s, boots a throwaway BDS on port 19200 in `C:\Users\jaycg\bds-test`, clones the live world into `worlds/mytest`, patches Beta APIs flags, deploys `tests/gametest` and runs every test in the file. Never touches the live server. Needs the live server's world folder to exist.
+
+    &  C:\Users\jaycg\dev\addons\tests\lint.mjs
+    &  C:\Users\jaycg\dev\addons\tests\run.mjs
+    &  C:\Users\jaycg\dev\addons\tests\gametest-run.mjs   # set GT_VERBOSE=1 to see server lines
+
+Rules learned the hard way:
+- Simulated players do not raise `playerInteractWithBlock` for custom items and have no sneak; use `itemUse`/`sim.useItemInSlot` and assert on effects (blocks, positions), not on view raycasts.
+- A new script file needs a full restart; `reload`/`-ScriptsOnly` only re-reads files that already exist in the pack.
+- Item JSON, blocks, entities, textures and the manifest are boot-time content: hot reload cannot change them (that is why dig speed / new items always need a restart).
+- Before shipping anything with @minecraft/server-ui or the Beta APIs experiment, remember the console rejected those worlds with error 145 twice; the Builder's Tool uses a plain text menu because of it.
