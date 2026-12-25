@@ -14,6 +14,12 @@ export const CONFIG = {
     regen: 0.4, // 8 fuel/second while standing on the ground
   },
 
+  // Double-tap jump arms the pack; while armed: jump = thruster, release = hold,
+  // sprint = super speed, sneak = drop, ground = disarmed.
+  jetpack: {
+    doubleTapTicks: 8, // two jump presses within this window arm the pack
+  },
+
   hover: {
     // Blocks per tick we aim for while airborne without sprinting or jumping.
     // 0 = hold the altitude you are at.

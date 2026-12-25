@@ -168,6 +168,19 @@ function freshPlayer(options) {
   const player = new MockPlayer(options);
   player.equipJetpack();
   state.players.push(player);
+  // The pack now arms on a quick double-tap of jump; do that for airborne
+  // players so the rest of the jetpack physics tests start armed.
+  if (player.location.y > 0) {
+    for (const jump of [true, false, true, false]) {
+      player.isJumping = jump;
+      advance(1);
+    }
+    // arming itself produced impulses/sounds; ignore those in assertions
+    state.knockbacks.length = 0;
+    state.particles.length = 0;
+    state.sounds.length = 0;
+    state.effects.length = 0;
+  }
   return player;
 }
 

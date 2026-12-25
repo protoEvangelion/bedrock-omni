@@ -1,4 +1,4 @@
-import { EquipmentSlot } from "@minecraft/server";
+import { EquipmentSlot, system } from "@minecraft/server";
 import { CONFIG, IDS } from "./config.js";
 import { MODE, applyFuel, computeFlight } from "./physics.js";
 
@@ -14,7 +14,17 @@ let fxTick = 0;
 const link = (id) => {
   let l = links.get(id);
   if (!l) {
-    l = { remote: false, hoverTicks: 0, sfCd: 0, anchorY: null, groundTicks: 0 };
+    l = {
+      remote: false,
+      hoverTicks: 0,
+      sfCd: 0,
+      anchorY: null,
+      groundTicks: 0,
+      flying: false,
+      prevJump: false,
+      lastJumpTap: -999,
+      sfxCd: 0,
+    };
     links.set(id, l);
   }
   return l;
@@ -273,14 +283,25 @@ export function tickFlight(player) {
   else l.groundTicks = Math.max(0, l.groundTicks - 1);
   const grounded = state.onGround || l.groundTicks > 0;
 
-  // --- disarm on the ground -------------------------------------------------
-  // Grounded with neither sprint nor jump held = the player is just walking
-  // around. Behave like a backpack: no thrust, no effects, no altitude lock and
-  // no fuel bookkeeping, so there is nothing that can nudge the player up.
-  if (CONFIG.hover.disarmWhenGrounded !== false && grounded && !state.sprinting && !state.jumping) {
+  // --- flight arming -------------------------------------------------------
+  // Quick double-tap of jump arms the jetpack. While armed: hold jump = thruster
+  // up, release = hold altitude, sprint = super speed, sneak = drop, touching
+  // the ground disarms it again. When unarmed the pack does nothing at all (no
+  // hover, no cushion), so ordinary jumps and falls behave like vanilla.
+  const jumpEdge = state.jumping && !l.prevJump;
+  l.prevJump = state.jumping;
+  const doubleTapTicks = CONFIG.jetpack.doubleTapTicks;
+  if (jumpEdge) {
+    if (system.currentTick - (l.lastJumpTap ?? -999) <= doubleTapTicks) l.flying = true;
+    l.lastJumpTap = system.currentTick;
+  }
+  if (grounded || state.sneaking) l.flying = false;
+
+  if (!l.flying) {
     releaseEffects(player);
     l.anchorY = null;
     l.hoverTicks = 0;
+    l.sfxCd = 0;
     if (r.thrusting) {
       try {
         player.playSound("fire.ignite", { volume: 0.2, pitch: 0.7 });
@@ -293,10 +314,7 @@ export function tickFlight(player) {
     return { equipped: true, mode: MODE.IDLE, fuel: state.fuel, remote: l.remote, disarmed: true };
   }
 
-  // Only real sprint arms boost flight. Holding a direction in the air used to
-  // count as sprint intent as well, but that meant plain aerial walking flew -
-  // and the owner wants the pack to engage on sprint and nothing else.
-  const cmd = computeFlight({ ...state, onGround: grounded }, CONFIG);
+  const cmd = computeFlight({ ...state, onGround: false }, CONFIG);
 
   // --- guest detection -----------------------------------------------------
   // The servo commands a hover sink rate of a few cm per tick. If the player
