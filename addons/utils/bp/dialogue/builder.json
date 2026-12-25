@@ -1,0 +1,20 @@
+{
+  "format_version": "1.17",
+  "minecraft:npc_dialogue": {
+    "scenes": [
+      {
+        "scene_tag": "utils:builder",
+        "npc_name": "Builder's Tool",
+        "text": "Choose what to change, then Build when the preview looks right. Sneak + use still builds instantly.",
+        "buttons": [
+          { "name": "Mode (circle / rect)", "commands": ["/scriptevent utils:build mode"] },
+          { "name": "Facing (horizontal / vertical)", "commands": ["/scriptevent utils:build facing"] },
+          { "name": "Size +1", "commands": ["/scriptevent utils:build sizeup"] },
+          { "name": "Size -1", "commands": ["/scriptevent utils:build sizedown"] },
+          { "name": "Build now", "commands": ["/scriptevent utils:build now"] },
+          { "name": "Close", "commands": [] }
+        ]
+      }
+    ]
+  }
+}

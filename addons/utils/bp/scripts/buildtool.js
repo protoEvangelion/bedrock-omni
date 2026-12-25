@@ -304,6 +304,81 @@ function openMenu(player) {
   drawPreview(player);
 }
 
+// --- NPC dialogue menu ------------------------------------------------------
+// A dialogue scene (bp/dialogue/builder.json) gives real buttons on consoles
+// without the beta server-ui module. It needs an NPC entity to open on, so one
+// hidden helper NPC is kept underground under the player when the menu opens.
+
+function helperNpc(player) {
+  try {
+    const dim = player.dimension;
+    const existing = dim.getEntities({ type: "minecraft:npc" });
+    const loc = { x: Math.floor(player.location.x), y: Math.floor(player.location.y) - 6, z: Math.floor(player.location.z) };
+    if (existing.length > 0) {
+      existing[0].teleport(loc);
+      return existing[0];
+    }
+    return dim.spawnEntity("minecraft:npc", loc);
+  } catch (err) {
+    try {
+      console.warn(`[builder] npc helper failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return undefined;
+  }
+}
+
+function openDialogue(player) {
+  const npc = helperNpc(player);
+  if (!npc) return false;
+  try {
+    const res = player.dimension.runCommand(`dialogue open @e[type=npc,c=1] "${player.name}" utils:builder`);
+    return (res?.successCount ?? 0) > 0;
+  } catch (err) {
+    try {
+      console.warn(`[builder] dialogue open failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+}
+
+function applyAction(player, action) {
+  const s = st(player);
+  if (action === "mode") s.mode = s.mode === "circle" ? "rect" : "circle";
+  else if (action === "facing") s.facing = s.facing === "horizontal" ? "vertical" : "horizontal";
+  else if (action === "sizeup") {
+    if (s.mode === "circle") s.radius++;
+    else {
+      s.width += 1;
+      s.length += 1;
+    }
+  } else if (action === "sizedown") {
+    if (s.mode === "circle") s.radius = Math.max(1, s.radius - 1);
+    else {
+      s.width = Math.max(1, s.width - 1);
+      s.length = Math.max(1, s.length - 1);
+    }
+  } else if (action === "now") {
+    build(player);
+    drawPreview(player);
+    return;
+  } else {
+    drawPreview(player);
+    return;
+  }
+  const size = s.mode === "circle" ? "radius " + s.radius : s.width + " x " + s.length;
+  try {
+    player.onScreenDisplay.setActionBar(`\u00a7b${s.mode.toUpperCase()} ${s.facing} ${size}\u007c ${s.material.replace("minecraft:", "")}`);
+  } catch {
+    /* ignore */
+  }
+  drawPreview(player);
+  openDialogue(player);
+}
+
 function holdingTool(player) {
   try {
     const equippable = player.getComponent("minecraft:equippable");
@@ -356,8 +431,13 @@ export function initBuilder() {
     } catch {
       /* ignore */
     }
-    if (player.isSneaking) build(player);
-    else openMenu(player);
+    if (player.isSneaking) {
+      build(player);
+      return;
+    }
+    // Real button menu first; the text cycle stays as a fallback.
+    drawPreview(player);
+    if (!openDialogue(player)) openMenu(player);
   }
 
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
@@ -382,6 +462,23 @@ export function initBuilder() {
       onUse(player);
     } catch {
       /* ignore */
+    }
+  });
+
+  // Dialogue buttons run /scriptevent utils:build <action>.
+  system.afterEvents.scriptEventReceive.subscribe((event) => {
+    try {
+      if (event.id !== "utils:build") return;
+      const player = event.initiator?.typeId === "minecraft:player" ? event.initiator : undefined;
+      if (!player) return;
+      console.log(`[builder] dialogue action ${event.message} from ${player.name}`);
+      applyAction(player, (event.message || "").trim());
+    } catch (err) {
+      try {
+        console.warn(`[builder] dialogue action failed: ${err}`);
+      } catch {
+        /* ignore */
+      }
     }
   });
 }
