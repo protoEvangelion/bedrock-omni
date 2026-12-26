@@ -40,6 +40,14 @@ function tickBoots() {
           showIcon: true,
         });
       }
+      const boost = player.getEffect("jump_boost");
+      if (!boost || boost.duration < CONFIG.lavaBoots.refreshBelowTicks) {
+        player.addEffect("jump_boost", CONFIG.lavaBoots.durationTicks, {
+          amplifier: CONFIG.lavaBoots.jumpBoostAmp,
+          showParticles: false,
+          showIcon: true,
+        });
+      }
     } catch {
       /* ignore */
     }
