@@ -59,9 +59,16 @@ export function releaseTether(player, silent = false) {
 export function attachTether(player, entity) {
   try {
     if (entity.typeId === "minecraft:player") return false;
-    // Refuse to tow something the player cannot even hit (e.g. armour stands
-    // that are already being carried, or entities in another dimension).
     if (entity.dimension.id !== player.dimension.id) return false;
+    // Mobs only: living things carry a health component. That skips minecarts,
+    // boats, dropped items, arrows, xp orbs and armour stands.
+    let living = false;
+    try {
+      living = !!entity.getComponent("minecraft:health");
+    } catch {
+      living = false;
+    }
+    if (!living) return false;
     player.setDynamicProperty(IDS.tetherProp, entity.id);
     entity.setDynamicProperty(IDS.ownerProp, player.id);
     player.playSound("beacon.activate", { volume: 0.7, pitch: 1.6 });
