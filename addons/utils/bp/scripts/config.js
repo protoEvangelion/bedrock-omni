@@ -56,13 +56,13 @@ export const CONFIG = {
   },
 
   boost: {
-    speed: 1.35, // blocks per tick ~= 27 blocks/second (vanilla sprint is ~0.28)
+    speed: 2.7, // blocks per tick ~= 27 blocks/second (vanilla sprint is ~0.28)
     jumpKick: 0.55,
-    maxClimb: 1.45,
-    maxSink: 1.35,
+    maxClimb: 2.9,
+    maxSink: 2.7,
     gain: 0.55,
-    maxImpulseH: 1.35,
-    maxImpulseY: 0.95,
+    maxImpulseH: 2.7,
+    maxImpulseY: 1.9,
     diveGrace: 0.35, // already falling faster than this? never brake it
   },
 
@@ -118,8 +118,9 @@ export const CONFIG = {
   // Slide: jump while sprinting, press sneak in the air, then land.
   slide: {
     sprintMemoryTicks: 25, // sprint must have been held this recently
-    slideTicks: 14, // push for this many ticks after landing
-    perTickImpulse: 0.42, // forward push per tick (ground friction eats one big push)
+    slideTicks: 12, // how long the slide is held (constant speed, no pulsing)
+    slideSpeed: 1.2, // blocks per tick held by the servo (~24 blocks/s)
+    maxPerTick: 1.6, // cap on one tick's corrective push
     burstTicks: 30, // extra speed after the slide
     burstAmp: 3,
     cooldownTicks: 25,
