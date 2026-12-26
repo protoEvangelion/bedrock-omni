@@ -306,7 +306,7 @@ test("punching a mob tows it and punching again releases it", () => {
   assert.ok(followed.length > 0, "mob should be teleported to follow");
   assert.ok(cow.location.y > 120, `mob did not come along: y=${cow.location.y}`);
 
-  emit("after:entityHitEntity", { damagingEntity: player, hitEntity: cow });
+  emit("after:itemUse", { source: player, itemStack: { typeId: "utils:tractortool" } });
   assert.equal(player.getDynamicProperty("jp_tether"), undefined);
   assert.equal(cow.getDynamicProperty("jp_owner"), undefined);
 });
