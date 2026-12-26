@@ -240,6 +240,7 @@ export const IDS = {
   lavaBoots: "utils:lavaboots",
   netherHelmet: "utils:netherhelmet",
   goldenDandelion: "utils:goldendandelion",
+  tractorTool: "utils:tractortool",
   aquarium: "utils:aquarium",
   buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",

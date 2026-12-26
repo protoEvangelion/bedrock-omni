@@ -174,12 +174,9 @@ system.runInterval(() => {
   for (const player of world.getAllPlayers()) {
     try {
       const info = tickFlight(player);
-      let tow;
-      if (info.equipped) {
-        tow = tickTether(player);
-      } else {
-        releaseTether(player, true);
-      }
+      // Tractor is its own tool now: a beam can be held whether or not the
+      // jetpack is worn.
+      const tow = tickTether(player);
       if (drawHud) renderHud(player, info, tow);
     } catch (err) {
       console.warn(`[jetpack] tick failed for ${player.name}: ${err}`);
@@ -202,25 +199,45 @@ world.beforeEvents.entityHurt.subscribe((event) => {
 });
 
 // ---------------------------------------------------------------------------
-// 2b. Use (interact) a mob to tow it as well - works for villagers and any
-//     other mob, not only the ones you can punch.
+// 2b/3. Tractor Beam tool: attack or use a mob to lock the beam on it; use the
+// tool again (or attack with it in the air) to release - the towed mob hangs
+// behind you where you cannot hit it.
 // ---------------------------------------------------------------------------
+function holdingTractor(player) {
+  try {
+    const eq = player.getComponent("minecraft:equippable");
+    return eq?.getEquipment("Mainhand")?.typeId === IDS.tractorTool;
+  } catch {
+    return false;
+  }
+}
+
+function releaseWithTool(player) {
+  if (!holdingTractor(player)) return false;
+  if (releaseTether(player)) {
+    try {
+      player.onScreenDisplay.setActionBar("\u00a77Tractor beam released");
+    } catch {
+      /* ignore */
+    }
+    return true;
+  }
+  return false;
+}
+
 world.afterEvents.playerInteractWithEntity.subscribe((event) => {
   try {
     const player = event.player;
     const target = event.target ?? event.entity;
     if (!player || !target) return;
     if (target.typeId === "minecraft:player") return;
-    if (!isWearingJetpack(player)) return;
+    if (!holdingTractor(player)) return;
     grabOrRelease(player, target);
   } catch {
     /* ignore */
   }
 });
 
-// ---------------------------------------------------------------------------
-// 3. Punch a mob to tow it, punch it again to drop it.
-// ---------------------------------------------------------------------------
 world.afterEvents.entityHitEntity.subscribe((event) => {
   try {
     const attacker = event.damagingEntity;
@@ -228,8 +245,37 @@ world.afterEvents.entityHitEntity.subscribe((event) => {
     if (!attacker || !target) return;
     if (attacker.typeId !== "minecraft:player") return;
     if (target.typeId === "minecraft:player") return;
-    if (!isWearingJetpack(attacker)) return;
+    if (!holdingTractor(attacker)) return;
     grabOrRelease(attacker, target);
+  } catch {
+    /* ignore */
+  }
+});
+
+// Use / attack-air with the tractor tool = release the current target.
+world.afterEvents.itemUse.subscribe((event) => {
+  try {
+    if (!event.source || event.itemStack?.typeId !== IDS.tractorTool) return;
+    releaseWithTool(event.source);
+  } catch {
+    /* ignore */
+  }
+});
+
+world.afterEvents.playerInteractWithBlock.subscribe((event) => {
+  try {
+    if (!event.player || event.itemStack?.typeId !== IDS.tractorTool) return;
+    releaseWithTool(event.player);
+  } catch {
+    /* ignore */
+  }
+});
+
+world.afterEvents.entityHitBlock.subscribe((event) => {
+  try {
+    const player = event.damagingEntity;
+    if (!player || player.typeId !== "minecraft:player") return;
+    if (holdingTractor(player)) releaseWithTool(player);
   } catch {
     /* ignore */
   }
