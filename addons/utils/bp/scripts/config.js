@@ -111,7 +111,9 @@ export const CONFIG = {
     checkTicks: 5,
     durationTicks: 600,
     refreshBelowTicks: 400,
-    speedAmp: 2, // super speed while worn (Speed III)
+    speedAmp: 4, // super speed while worn (Speed V)
+    saturationTicks: 40, // keep hunger topped up so sprint is never locked out
+    saturationAmp: 1,
     jumpBoostAmp: 1, // Jump Boost II -> ~2 block jump height
   },
 
