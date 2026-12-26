@@ -170,6 +170,11 @@ export const CONFIG = {
     ],
   },
 
+  // Action-bar HUD (JET [####] gauge). Set enabled:false to silence it.
+  hud: {
+    enabled: false,
+  },
+
   // Aether Machine Gun: hitscan burst, no ammo, durability per round.
   gun: {
     damagePerRound: 8, // 4 hearts per round

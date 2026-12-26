@@ -46,6 +46,7 @@ export function buildHudText({
 }
 
 export function renderHud(player, info, tow) {
+  if (CONFIG.hud && CONFIG.hud.enabled === false) return;
   if (!info || !info.equipped) return;
   player.onScreenDisplay.setActionBar(
     buildHudText({
