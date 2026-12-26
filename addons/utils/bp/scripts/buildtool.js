@@ -383,6 +383,7 @@ export function initBuilder() {
     if (!id || id === IDS.buildTool || id === CONFIG.builder.previewBlock) return;
     const s = st(player);
     s.material = id;
+    console.log(`[builder] copyMaterial ${player.name} -> ${id}`);
     const have = countMaterial(player, id);
     const pretty = id.replace("minecraft:", "").replace(/_/g, " ");
     try {
@@ -401,6 +402,7 @@ export function initBuilder() {
       const player = event.damagingEntity;
       if (!player || player.typeId !== "minecraft:player") return;
       if (!holdingTool(player)) return;
+      console.log(`[builder] hitBlock ${player.name} block=${event.hitBlock?.typeId} sneak=${player.isSneaking}`);
       if (player.isSneaking) copyMaterial(player, event.hitBlock?.typeId);
       else build(player);
     } catch {
