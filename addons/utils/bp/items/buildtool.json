@@ -10,7 +10,8 @@
       "minecraft:display_name": { "value": "Builder's Tool" },
       "minecraft:glint": true,
       "minecraft:max_stack_size": 1,
-      "minecraft:hand_equipped": true
+      "minecraft:hand_equipped": true,
+      "minecraft:damage": 1
     }
   }
 }
