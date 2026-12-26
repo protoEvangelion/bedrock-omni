@@ -238,19 +238,8 @@ world.afterEvents.playerInteractWithEntity.subscribe((event) => {
   }
 });
 
-world.afterEvents.entityHitEntity.subscribe((event) => {
-  try {
-    const attacker = event.damagingEntity;
-    const target = event.hitEntity;
-    if (!attacker || !target) return;
-    if (attacker.typeId !== "minecraft:player") return;
-    if (target.typeId === "minecraft:player") return;
-    if (!holdingTractor(attacker)) return;
-    grabOrRelease(attacker, target);
-  } catch {
-    /* ignore */
-  }
-});
+// Attack is left alone now (it hits normally); the beam is fired with use
+// (left trigger) on the mob instead, handled by playerInteractWithEntity below.
 
 // Use / attack-air with the tractor tool = release the current target.
 world.afterEvents.itemUse.subscribe((event) => {

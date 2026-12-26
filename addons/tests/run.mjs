@@ -295,7 +295,8 @@ test("punching a mob tows it and punching again releases it", () => {
   // Towing now needs the separate Tractor Beam tool in the main hand.
   player.equipment.set("Mainhand", { typeId: "utils:tractortool", amount: 1 });
 
-  emit("after:entityHitEntity", { damagingEntity: player, hitEntity: cow });
+  // The beam is fired with USE on the mob now, not attack.
+  emit("after:playerInteractWithEntity", { player, target: cow });
   assert.equal(player.getDynamicProperty("jp_tether"), cow.id);
   assert.equal(cow.getDynamicProperty("jp_owner"), player.id);
 
