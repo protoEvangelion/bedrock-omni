@@ -40,6 +40,16 @@ function tickBoots() {
           showIcon: true,
         });
       }
+      // Saturation keeps the hunger bar full so sprinting never gets disabled
+      // (sprint is locked out below 6 hunger points).
+      const sat = player.getEffect("saturation");
+      if (!sat || sat.duration < CONFIG.lavaBoots.refreshBelowTicks) {
+        player.addEffect("saturation", CONFIG.lavaBoots.saturationTicks, {
+          amplifier: CONFIG.lavaBoots.saturationAmp,
+          showParticles: false,
+          showIcon: false,
+        });
+      }
       const boost = player.getEffect("jump_boost");
       if (!boost || boost.duration < CONFIG.lavaBoots.refreshBelowTicks) {
         player.addEffect("jump_boost", CONFIG.lavaBoots.durationTicks, {
