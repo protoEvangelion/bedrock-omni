@@ -1,5 +1,5 @@
 pack.name=AAA Utils RP
-pack.description=AAA Utils v2.16.0 assets - jetpack model, tool icons, gun, void chest, particles
+pack.description=AAA Utils v2.17.0 assets - jetpack model, tool icons, gun, void chest, particles
 item.utils:jetpack=Jetpack (Aether MK2)
 item.utils:omnitool=Aether Omnitool
 item.utils:roadtool=Road Tool (Aether)
@@ -15,3 +15,4 @@ item.utils:lavaboots=Lava-Proof Boots
 item.utils:goldendandelion=Golden Dandelion
 item.utils:netherhelmet=Enderman & Piglin Proof Helmet
 item.utils:tractortool=Tractor Beam
+item.utils:chunkloader=Chunk Minion (Chunk Loader)

@@ -175,6 +175,11 @@ export const CONFIG = {
     enabled: false,
   },
 
+  // Chunk Minion: ticking area radius in chunks (1-4).
+  chunkLoader: {
+    radiusChunks: 2,
+  },
+
   // Aether Machine Gun: hitscan burst, no ammo, durability per round.
   gun: {
     damagePerRound: 8, // 4 hearts per round
@@ -241,6 +246,7 @@ export const IDS = {
   netherHelmet: "utils:netherhelmet",
   goldenDandelion: "utils:goldendandelion",
   tractorTool: "utils:tractortool",
+  chunkLoader: "utils:chunkloader",
   aquarium: "utils:aquarium",
   buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",
