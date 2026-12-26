@@ -24,6 +24,7 @@ const link = (id) => {
       prevJump: false,
       lastJumpTap: -999,
       sfxCd: 0,
+      fast: false,
     };
     links.set(id, l);
   }
@@ -314,14 +315,23 @@ export function tickFlight(player) {
     return { equipped: true, mode: MODE.IDLE, fuel: state.fuel, remote: l.remote, disarmed: true };
   }
 
-  // Thumbstick forward while flying = single-speed flight; sprint = double.
-  const forwardInput = (state.move?.y ?? 0) > 0.3;
+  // Thumbstick forward while flying = single-speed flight; super speed = double.
+  // The game never reports isSprinting while airborne, so "sprint" is detected
+  // as the stick pushed all the way forward (the same gesture sprint needs on
+  // the ground) with hysteresis so it cannot flicker at the threshold.
+  const moveX = state.move?.x ?? 0;
+  const moveY = state.move?.y ?? 0;
+  const moveMag = Math.hypot(moveX, moveY);
+  const forwardInput = moveY > 0.3 || moveMag > 0.3;
+  if (moveMag > 0.9) l.fast = true;
+  else if (moveMag < 0.72) l.fast = false;
+  const superSpeed = state.sprinting || l.fast === true;
   const cmd = computeFlight(
     {
       ...state,
       onGround: false,
       sprinting: state.sprinting || forwardInput,
-      boostScale: state.sprinting ? 1 : 0.5,
+      boostScale: superSpeed ? 1 : 0.5,
     },
     CONFIG,
   );
