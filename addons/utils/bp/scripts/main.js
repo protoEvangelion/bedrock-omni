@@ -202,6 +202,23 @@ world.beforeEvents.entityHurt.subscribe((event) => {
 });
 
 // ---------------------------------------------------------------------------
+// 2b. Use (interact) a mob to tow it as well - works for villagers and any
+//     other mob, not only the ones you can punch.
+// ---------------------------------------------------------------------------
+world.afterEvents.playerInteractWithEntity.subscribe((event) => {
+  try {
+    const player = event.player;
+    const target = event.target ?? event.entity;
+    if (!player || !target) return;
+    if (target.typeId === "minecraft:player") return;
+    if (!isWearingJetpack(player)) return;
+    grabOrRelease(player, target);
+  } catch {
+    /* ignore */
+  }
+});
+
+// ---------------------------------------------------------------------------
 // 3. Punch a mob to tow it, punch it again to drop it.
 // ---------------------------------------------------------------------------
 world.afterEvents.entityHitEntity.subscribe((event) => {
