@@ -139,6 +139,23 @@ export function getFuel(player) {
   return typeof stored === "number" ? stored : CONFIG.fuel.max;
 }
 
+const LIQUID_IDS = new Set([
+  "minecraft:lava",
+  "minecraft:flowing_lava",
+  "minecraft:water",
+  "minecraft:flowing_water",
+]);
+
+function inLiquid(player) {
+  try {
+    const loc = player.location;
+    const b = player.dimension.getBlock({ x: Math.floor(loc.x), y: Math.floor(loc.y + 0.2), z: Math.floor(loc.z) });
+    return !!b && LIQUID_IDS.has(b.typeId);
+  } catch {
+    return false;
+  }
+}
+
 function readState(player) {
   // The movement input is client-reported and does reach the server, which makes
   // it the reliable intent signal when isSprinting does not arrive.
@@ -149,6 +166,7 @@ function readState(player) {
     /* older client */
   }
   return {
+    inLiquid: inLiquid(player),
     y: player.location.y,
     fuel: getFuel(player),
     move,
@@ -297,6 +315,9 @@ export function tickFlight(player) {
     l.lastJumpTap = system.currentTick;
   }
   if (grounded || state.sneaking) l.flying = false;
+  // In lava/water a jump press cannot reliably be seen as a double tap, so
+  // holding jump in a liquid arms the pack and acts as the thruster.
+  if (state.inLiquid && state.jumping) l.flying = true;
 
   if (!l.flying) {
     releaseEffects(player);
@@ -335,6 +356,8 @@ export function tickFlight(player) {
     },
     CONFIG,
   );
+  // Liquid is thick: give the thruster extra lift so you can actually climb out.
+  if (state.inLiquid && state.jumping) cmd.vertical = Math.max(cmd.vertical, CONFIG.liquidLift);
 
   // --- guest detection -----------------------------------------------------
   // The servo commands a hover sink rate of a few cm per tick. If the player

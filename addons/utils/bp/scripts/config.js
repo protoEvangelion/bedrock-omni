@@ -20,6 +20,9 @@ export const CONFIG = {
     doubleTapTicks: 8, // two jump presses within this window arm the pack
   },
 
+  // Extra upward impulse per tick when thrusting while inside a liquid.
+  liquidLift: 0.8,
+
   hover: {
     // Blocks per tick we aim for while airborne without sprinting or jumping.
     // 0 = hold the altitude you are at.
