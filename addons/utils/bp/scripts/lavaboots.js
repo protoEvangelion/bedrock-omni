@@ -59,7 +59,7 @@ const slideState = new Map(); // playerId -> { pending, lastSprint, cooldown }
 function slideStateOf(id) {
   let s = slideState.get(id);
   if (!s) {
-    s = { pending: false, lastSprint: -999, cooldown: 0 };
+    s = { pending: false, lastSprint: -999, cooldown: 0, slideTicks: 0, dirX: 0, dirZ: 1 };
     slideState.set(id, s);
   }
   return s;
@@ -86,27 +86,45 @@ function tickSlide() {
         continue;
       }
 
-      // Landed
+      // Sustained slide: a single knockback gets eaten by ground friction in a
+      // tick or two, so keep pushing along the same direction for a few ticks.
+      if (s.slideTicks > 0) {
+        if (player.isOnGround) {
+          s.slideTicks--;
+          try {
+            player.applyKnockback({ x: s.dirX * cfg.perTickImpulse, z: s.dirZ * cfg.perTickImpulse }, 0);
+          } catch {
+            /* ignore */
+          }
+          try {
+            if (s.slideTicks % 2 === 0) {
+              player.dimension.spawnParticle("minecraft:basic_smoke_particle", {
+                x: player.location.x,
+                y: player.location.y + 0.1,
+                z: player.location.z,
+              });
+            }
+          } catch {
+            /* ignore */
+          }
+        } else {
+          s.slideTicks = 0;
+        }
+      }
+
+      // Landed with a crouch-armed slide
       if (s.pending && s.cooldown === 0) {
         s.pending = false;
         s.cooldown = cfg.cooldownTicks;
         const view = player.getViewDirection();
         const len = Math.hypot(view.x, view.z);
         if (len > 0.01) {
-          const dir = { x: view.x / len, z: view.z / len };
-          try {
-            player.applyKnockback({ x: dir.x * cfg.impulse, z: dir.z * cfg.impulse }, 0);
-          } catch {
-            /* ignore */
-          }
+          s.dirX = view.x / len;
+          s.dirZ = view.z / len;
+          s.slideTicks = cfg.slideTicks;
           try {
             player.addEffect("speed", cfg.burstTicks, { amplifier: cfg.burstAmp, showParticles: false });
             player.playSound("mob.ravager.step", { volume: 0.8, pitch: 1.4 });
-            player.dimension.spawnParticle("minecraft:basic_smoke_particle", {
-              x: player.location.x,
-              y: player.location.y + 0.1,
-              z: player.location.z,
-            });
           } catch {
             /* ignore */
           }

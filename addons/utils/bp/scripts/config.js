@@ -118,7 +118,8 @@ export const CONFIG = {
   // Slide: jump while sprinting, press sneak in the air, then land.
   slide: {
     sprintMemoryTicks: 25, // sprint must have been held this recently
-    impulse: 2.6, // forward launch on landing (~3 block slide)
+    slideTicks: 14, // push for this many ticks after landing
+    perTickImpulse: 0.42, // forward push per tick (ground friction eats one big push)
     burstTicks: 30, // extra speed after the slide
     burstAmp: 3,
     cooldownTicks: 25,
