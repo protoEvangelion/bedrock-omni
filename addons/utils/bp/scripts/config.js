@@ -111,6 +111,16 @@ export const CONFIG = {
     checkTicks: 5,
     durationTicks: 600,
     refreshBelowTicks: 400,
+    speedAmp: 2, // super speed while worn (Speed III)
+  },
+
+  // Slide: jump while sprinting, press sneak in the air, then land.
+  slide: {
+    sprintMemoryTicks: 25, // sprint must have been held this recently
+    impulse: 1.1, // forward launch on landing
+    burstTicks: 30, // extra speed after the slide
+    burstAmp: 3,
+    cooldownTicks: 25,
   },
 
   // Miner's Lantern: night vision while it is in either hand.
