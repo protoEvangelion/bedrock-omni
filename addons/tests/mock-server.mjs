@@ -239,7 +239,8 @@ export class MockMob {
     this.dimension = makeDimension("minecraft:overworld");
   }
 
-  getComponent() {
+  getComponent(id) {
+    if (id === "minecraft:health") return { currentValue: 20, effectiveMax: 20 };
     return undefined;
   }
 
