@@ -9,6 +9,8 @@ register("./mock-loader.mjs", import.meta.url);
 
 const mock = await import("./mock-server.mjs");
 const { CONFIG } = await import("../utils/bp/scripts/config.js");
+// The action-bar HUD is disabled for players; the tests still assert its text.
+CONFIG.hud.enabled = true;
 const { MODE, applyFuel, computeFlight, tetherDecision } = await import("../utils/bp/scripts/physics.js");
 const { buildHudText } = await import("../utils/bp/scripts/hud.js");
 await import("../utils/bp/scripts/main.js");
