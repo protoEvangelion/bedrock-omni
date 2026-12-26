@@ -139,7 +139,7 @@ export function getFuel(player) {
   return typeof stored === "number" ? stored : CONFIG.fuel.max;
 }
 
-const LIQUID_IDS = new Set([
+const LIQUID_TYPES = new Set([
   "minecraft:lava",
   "minecraft:flowing_lava",
   "minecraft:water",
@@ -150,7 +150,7 @@ function inLiquid(player) {
   try {
     const loc = player.location;
     const b = player.dimension.getBlock({ x: Math.floor(loc.x), y: Math.floor(loc.y + 0.2), z: Math.floor(loc.z) });
-    return !!b && LIQUID_IDS.has(b.typeId);
+    return !!b && LIQUID_TYPES.has(b.typeId);
   } catch {
     return false;
   }
@@ -344,15 +344,15 @@ export function tickFlight(player) {
   const moveY = state.move?.y ?? 0;
   const moveMag = Math.hypot(moveX, moveY);
   const forwardInput = moveY > 0.3 || moveMag > 0.3;
-  if (moveMag > 0.9) l.fast = true;
-  else if (moveMag < 0.72) l.fast = false;
+  if (moveMag > 0.95) l.fast = true;
+  else if (moveMag < 0.8) l.fast = false;
   const superSpeed = state.sprinting || l.fast === true;
   const cmd = computeFlight(
     {
       ...state,
       onGround: false,
       sprinting: state.sprinting || forwardInput,
-      boostScale: superSpeed ? 1 : 0.5,
+      boostScale: superSpeed ? 1 : (CONFIG.jetpack.singleScale ?? 0.5),
     },
     CONFIG,
   );
