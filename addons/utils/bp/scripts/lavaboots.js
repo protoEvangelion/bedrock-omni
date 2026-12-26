@@ -92,7 +92,15 @@ function tickSlide() {
         if (player.isOnGround) {
           s.slideTicks--;
           try {
-            player.applyKnockback({ x: s.dirX * cfg.perTickImpulse, z: s.dirZ * cfg.perTickImpulse }, 0);
+            // Servo to a constant speed along the slide direction: push only the
+            // missing amount each tick, so friction never slows it and nothing
+            // overshoots (that was the slow-down / speed-up pulsing).
+            const v = player.getVelocity();
+            const along = v.x * s.dirX + v.z * s.dirZ;
+            const need = Math.max(0, Math.min(cfg.slideSpeed - along, cfg.maxPerTick));
+            if (need > 0.01) {
+              player.applyKnockback({ x: s.dirX * need, z: s.dirZ * need }, 0);
+            }
           } catch {
             /* ignore */
           }
