@@ -218,6 +218,11 @@ function releaseWithTool(player) {
   if (!holdingTractor(player)) return false;
   if (releaseTether(player)) {
     try {
+      console.log(`[tractor] release by ${player.name}`);
+    } catch {
+      /* ignore */
+    }
+    try {
       player.onScreenDisplay.setActionBar("\u00a77Tractor beam released");
     } catch {
       /* ignore */
@@ -234,6 +239,7 @@ world.afterEvents.playerInteractWithEntity.subscribe((event) => {
     if (!player || !target) return;
     if (target.typeId === "minecraft:player") return;
     if (!holdingTractor(player)) return;
+    console.log(`[tractor] interactWithEntity ${player.name} -> ${target.typeId}`);
     grabOrRelease(player, target);
   } catch {
     /* ignore */
@@ -249,6 +255,7 @@ world.afterEvents.entityHitEntity.subscribe((event) => {
     if (attacker.typeId !== "minecraft:player") return;
     if (target.typeId === "minecraft:player") return;
     if (!holdingTractor(attacker)) return;
+    console.log(`[tractor] hitEntity ${attacker.name} -> ${target.typeId}`);
     grabOrRelease(attacker, target);
   } catch {
     /* ignore */
