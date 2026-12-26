@@ -292,6 +292,8 @@ test("punching a mob tows it and punching again releases it", () => {
   const player = freshPlayer({ y: 100 });
   const cow = new MockMob("minecraft:cow", { x: 0, y: 100, z: 5 });
   state.entities.push(cow);
+  // Towing now needs the separate Tractor Beam tool in the main hand.
+  player.equipment.set("Mainhand", { typeId: "utils:tractortool", amount: 1 });
 
   emit("after:entityHitEntity", { damagingEntity: player, hitEntity: cow });
   assert.equal(player.getDynamicProperty("jp_tether"), cow.id);

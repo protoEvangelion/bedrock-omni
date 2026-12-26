@@ -34,6 +34,9 @@
     },
     "netherhelmet": {
       "textures": "textures/items/netherhelmet"
+    },
+    "tractortool": {
+      "textures": "textures/items/tractortool"
     }
   }
 }
