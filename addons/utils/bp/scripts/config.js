@@ -112,6 +112,7 @@ export const CONFIG = {
     durationTicks: 600,
     refreshBelowTicks: 400,
     speedAmp: 2, // super speed while worn (Speed III)
+    jumpBoostAmp: 1, // Jump Boost II -> ~2 block jump height
   },
 
   // Slide: jump while sprinting, press sneak in the air, then land.
