@@ -56,13 +56,13 @@ export const CONFIG = {
   },
 
   boost: {
-    speed: 2.7, // blocks per tick ~= 27 blocks/second (vanilla sprint is ~0.28)
+    speed: 5.4, // blocks per tick ~= 27 blocks/second (vanilla sprint is ~0.28)
     jumpKick: 0.55,
-    maxClimb: 2.9,
-    maxSink: 2.7,
+    maxClimb: 5.8,
+    maxSink: 5.4,
     gain: 0.55,
-    maxImpulseH: 2.7,
-    maxImpulseY: 1.9,
+    maxImpulseH: 5.4,
+    maxImpulseY: 3.8,
     diveGrace: 0.35, // already falling faster than this? never brake it
   },
 
