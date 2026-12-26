@@ -4,11 +4,13 @@ import { CONFIG, IDS } from "./config.js";
 // ---------------------------------------------------------------------------
 // Chunk Minion (Chunk Loader)
 //
-// Bedrock keeps chunks loaded for players only. The official way to keep an area
-// loaded and ticking with nobody nearby is a TICKING AREA. This item places one
-// with /tickingarea add circle <pos> <radius> <name>; sneak + use removes the
-// nearest one it placed. Areas persist across restarts (BDS saves them), and
-// BDS allows up to persistent-ticking-area-max-count (10) / max-chunks (100).
+// Use the item on a block: a little minion robot spawns on the block AND a
+// Bedrock ticking area is created around it, so the chunks stay loaded and
+// ticking with nobody nearby (we need that for the wool farm).
+//   - Attack / use the minion: recalls it (removes the ticking area) and gives
+//     the item back.
+//   - Sneak + use the item: recalls the nearest minion you placed.
+// Areas persist across restarts; BDS allows 10 areas / 100 chunks.
 // ---------------------------------------------------------------------------
 
 const STORE = "ut_minions";
@@ -41,37 +43,93 @@ function holding(player) {
   }
 }
 
+function consumeItem(player) {
+  try {
+    const eq = player.getComponent("minecraft:equippable");
+    if (!eq) return;
+    const item = eq.getEquipment(EquipmentSlot.Mainhand);
+    if (!item || item.typeId !== IDS.chunkLoader) return;
+    if (item.amount > 1) {
+      item.amount -= 1;
+      eq.setEquipment(EquipmentSlot.Mainhand, item);
+    } else {
+      eq.setEquipment(EquipmentSlot.Mainhand);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 function place(player, block) {
   const list = load();
   const name = `minion${list.length + 1}-${Math.floor(Math.random() * 900 + 100)}`;
+  let entity;
+  try {
+    entity = player.dimension.spawnEntity("utils:chunkminion", {
+      x: block.x + 0.5,
+      y: block.y + 1,
+      z: block.z + 0.5,
+    });
+  } catch (err) {
+    try {
+      console.warn(`[chunkloader] spawn failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
   try {
     const res = player.dimension.runCommand(
-      `tickingarea add circle ${block.x + 0.5} ${block.y} ${block.z + 0.5} ${CONFIG.chunkLoader.radiusChunks} ${name}`,
+      `tickingarea add circle ${block.x + 0.5} ${block.y + 1} ${block.z + 0.5} ${CONFIG.chunkLoader.radiusChunks} ${name}`,
     );
     if ((res?.successCount ?? 0) > 0) {
-      list.push({ name, x: block.x, y: block.y, z: block.z, d: player.dimension.id });
+      list.push({ name, entityId: entity.id, x: block.x, y: block.y, z: block.z, d: player.dimension.id });
       save(list);
-      player.sendMessage(`\u00a7aChunk Minion deployed: area "${name}" (${CONFIG.chunkLoader.radiusChunks} chunk radius) - stays loaded with nobody nearby`);
-      console.log(`[chunkloader] ${player.name} added ticking area ${name} at ${block.x},${block.y},${block.z}`);
+      player.sendMessage(
+        `\u00a7aChunk Minion placed - area "${name}" (${CONFIG.chunkLoader.radiusChunks} chunk radius). Attack the minion to recall it`,
+      );
+      console.log(`[chunkloader] ${player.name} placed ${name} at ${block.x},${block.y},${block.z}`);
     } else {
+      try {
+        entity.remove();
+      } catch {
+        /* ignore */
+      }
       player.sendMessage("\u00a7cTicking area refused (limit reached?)");
     }
   } catch (err) {
     try {
       console.warn(`[chunkloader] add failed: ${err}`);
+      entity.remove();
     } catch {
       /* ignore */
     }
   }
 }
 
+function recallByEntityId(entityId, playerName) {
+  const list = load();
+  const idx = list.findIndex((m) => m.entityId === entityId);
+  if (idx < 0) return false;
+  const m = list[idx];
+  try {
+    world.getDimension(m.d).runCommand(`tickingarea remove ${m.name}`);
+  } catch {
+    /* ignore */
+  }
+  list.splice(idx, 1);
+  save(list);
+  console.log(`[chunkloader] recalled ${m.name}${playerName ? ` (${playerName})` : ""}`);
+  return true;
+}
+
 function removeNearest(player) {
   const list = load();
   if (list.length === 0) {
-    player.sendMessage("\u00a77No chunk minions to remove");
+    player.sendMessage("\u00a77No chunk minions to recall");
     return;
   }
-  let best = 0;
+  let best = -1;
   let bestDist = Infinity;
   for (let i = 0; i < list.length; i++) {
     const m = list[i];
@@ -82,23 +140,37 @@ function removeNearest(player) {
       best = i;
     }
   }
+  if (best < 0) {
+    player.sendMessage("\u00a77No chunk minions in this dimension");
+    return;
+  }
   const m = list[best];
   try {
-    player.dimension.runCommand(`tickingarea remove ${m.name}`);
+    world.getDimension(m.d).runCommand(`tickingarea remove ${m.name}`);
+    const ent = world.getEntity(m.entityId);
+    if (ent) ent.remove();
   } catch {
     /* ignore */
   }
   list.splice(best, 1);
   save(list);
   player.sendMessage(`\u00a77Chunk Minion "${m.name}" recalled`);
-  console.log(`[chunkloader] ${player.name} removed ticking area ${m.name}`);
+  try {
+    player.dimension.runCommand(`give "${player.name}" utils:chunkloader 1`);
+  } catch {
+    /* ignore */
+  }
 }
 
 export function initChunkLoader() {
   const onUse = (player, block) => {
     if (!block) return;
-    if (player.isSneaking) removeNearest(player);
-    else place(player, block);
+    if (player.isSneaking) {
+      removeNearest(player);
+      return;
+    }
+    place(player, block);
+    consumeItem(player);
   };
 
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
@@ -116,8 +188,54 @@ export function initChunkLoader() {
     try {
       const player = event.source;
       if (!player || event.itemStack?.typeId !== IDS.chunkLoader) return;
+      if (player.isSneaking) {
+        removeNearest(player);
+        return;
+      }
       const hit = player.getBlockFromViewDirection({ maxDistance: 12 })?.block;
       if (hit) onUse(player, hit);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // Attack / use the minion entity = recall it and refund the item.
+  const recallFromEntity = (player, entity) => {
+    if (!player || !entity || entity.typeId !== "utils:chunkminion") return;
+    if (recallByEntityId(entity.id, player.name)) {
+      try {
+        entity.remove();
+        player.dimension.runCommand(`give "${player.name}" utils:chunkloader 1`);
+        player.sendMessage("\u00a77Chunk Minion recalled - ticking area removed");
+      } catch {
+        /* ignore */
+      }
+    }
+  };
+
+  world.afterEvents.entityHitEntity.subscribe((event) => {
+    try {
+      const attacker = event.damagingEntity;
+      if (attacker?.typeId !== "minecraft:player") return;
+      recallFromEntity(attacker, event.hitEntity);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.afterEvents.playerInteractWithEntity.subscribe((event) => {
+    try {
+      recallFromEntity(event.player, event.target ?? event.entity);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // If the minion is killed or despawned, drop its ticking area too.
+  world.afterEvents.entityDie.subscribe((event) => {
+    try {
+      const dead = event.deadEntity;
+      if (dead?.typeId === "utils:chunkminion") recallByEntityId(dead.id);
     } catch {
       /* ignore */
     }
