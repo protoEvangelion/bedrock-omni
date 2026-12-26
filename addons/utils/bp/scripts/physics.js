@@ -77,10 +77,13 @@ export function computeFlight(state, cfg) {
   // BOOST: aim the velocity at the look direction, full 3D, so looking up
   // climbs fast, looking down dives fast and looking level runs flat out.
   const bp = cfg.boost;
+  // Thumbstick forward = single speed (0.5x); sprint = double speed (1x).
+  const scale = state.boostScale ?? 1;
+  const speed = bp.speed * scale;
   const desired = {
-    x: view.x * bp.speed,
-    y: clamp(view.y * bp.speed, -bp.maxSink, bp.maxClimb),
-    z: view.z * bp.speed,
+    x: view.x * speed,
+    y: clamp(view.y * speed, -bp.maxSink * scale, bp.maxClimb * scale),
+    z: view.z * speed,
   };
 
   if (state.jumping) {
@@ -97,12 +100,13 @@ export function computeFlight(state, cfg) {
   const ey = desired.y - v.y;
   const gain = bp.gain;
 
-  let hx = clamp(ex * gain, -bp.maxImpulseH, bp.maxImpulseH);
-  let hz = clamp(ez * gain, -bp.maxImpulseH, bp.maxImpulseH);
+  const maxH = bp.maxImpulseH * scale;
+  let hx = clamp(ex * gain, -maxH, maxH);
+  let hz = clamp(ez * gain, -maxH, maxH);
   const hm = Math.hypot(hx, hz);
-  if (hm > bp.maxImpulseH) {
-    hx = (hx / hm) * bp.maxImpulseH;
-    hz = (hz / hm) * bp.maxImpulseH;
+  if (hm > maxH) {
+    hx = (hx / hm) * maxH;
+    hz = (hz / hm) * maxH;
   }
 
   let vertical = clamp(ey * gain, -bp.maxImpulseY, bp.maxImpulseY);

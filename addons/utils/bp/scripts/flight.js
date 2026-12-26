@@ -314,7 +314,17 @@ export function tickFlight(player) {
     return { equipped: true, mode: MODE.IDLE, fuel: state.fuel, remote: l.remote, disarmed: true };
   }
 
-  const cmd = computeFlight({ ...state, onGround: false }, CONFIG);
+  // Thumbstick forward while flying = single-speed flight; sprint = double.
+  const forwardInput = (state.move?.y ?? 0) > 0.3;
+  const cmd = computeFlight(
+    {
+      ...state,
+      onGround: false,
+      sprinting: state.sprinting || forwardInput,
+      boostScale: state.sprinting ? 1 : 0.5,
+    },
+    CONFIG,
+  );
 
   // --- guest detection -----------------------------------------------------
   // The servo commands a hover sink rate of a few cm per tick. If the player
