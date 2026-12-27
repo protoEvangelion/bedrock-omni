@@ -515,3 +515,37 @@ function initSnap() {
 }
 
 initSnap();
+
+// Nearby-entity scan helper: /scriptevent utils:monsters [radius]
+system.afterEvents.scriptEventReceive.subscribe((event) => {
+  try {
+    if (event.id !== "utils:monsters") return;
+    const parts = (event.message || "").trim().split(/\s+/);
+    const radius = Math.max(4, Math.min(Number(parts[0]) || 24, 64));
+    const wanted = (parts[1] || "").toLowerCase();
+    const all = world.getAllPlayers();
+    const player =
+      (wanted && all.find((p) => p.name.toLowerCase() === wanted)) ||
+      (event.initiator?.typeId === "minecraft:player" ? event.initiator : all[0]);
+    if (!player) {
+      console.warn("[monsters] no player online");
+      return;
+    }
+    const mobs = player.dimension.getEntities({ location: player.location, maxDistance: radius });
+    let count = 0;
+    for (const m of mobs) {
+      if (m.typeId === "minecraft:player") continue;
+      if (!/zombie|skeleton|spider|creeper|enderman|witch|slime|drowned|phantom|pillager|vindicator|ravager|husk|stray|blaze|ghast|magma|piglin|hoglin|wither|warden|vex|evoker|silverfish|endermite|breeze/i.test(m.typeId)) continue;
+      count++;
+      const d = Math.hypot(m.location.x - player.location.x, m.location.z - player.location.z);
+      console.log(`[monsters] ${m.typeId} at ${Math.floor(m.location.x)},${Math.floor(m.location.y)},${Math.floor(m.location.z)} (${d.toFixed(1)}m)`);
+    }
+    console.log(`[monsters] ${count} entities within ${radius} of ${player.name} (${Math.floor(player.location.x)},${Math.floor(player.location.y)},${Math.floor(player.location.z)})`);
+  } catch (err) {
+    try {
+      console.warn(`[monsters] failed: ${err}`);
+    } catch {
+      /* ignore */
+    }
+  }
+});
