@@ -791,4 +791,19 @@ export function initBox() {
       /* ignore */
     }
   });
+
+  // Diagnostic: /scriptevent utils:boxinfo dumps every online player's box config
+  system.afterEvents.scriptEventReceive.subscribe((event) => {
+    try {
+      if (event.id !== "utils:boxinfo") return;
+      for (const p of world.getAllPlayers()) {
+        const cfg = getCfg(p);
+        log(
+          `cfg ${p.name}: view=${getView(p)} placed=${!!boxEntity(p)} collector=${cfg.collector} deleteUnmatched=${cfg.deleteUnmatched} ignore=[${cfg.ignore.join(", ")}] max=${JSON.stringify(cfg.max)} groups=[${cfg.groups.map((g) => `${g.name}:${g.preset}`).join(", ")}]`,
+        );
+      }
+    } catch {
+      /* ignore */
+    }
+  });
 }
