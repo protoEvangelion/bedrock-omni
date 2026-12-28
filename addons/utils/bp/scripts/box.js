@@ -512,8 +512,9 @@ async function viewMenu(player) {
   try {
     const form = new CustomForm(player, "Storage Box");
     form.label(summary);
-    for (let i = 0; i < entries.length; i += 4) {
-      const row = entries.slice(i, i + 4).map((e) => ({
+    // multiButtonRow supports at most 3 buttons per row
+    for (let i = 0; i < entries.length; i += 3) {
+      const row = entries.slice(i, i + 3).map((e) => ({
         label: e.view === active ? `\u00a7a${e.label}` : e.label,
         onClick: () => {
           chosen = e.view;
