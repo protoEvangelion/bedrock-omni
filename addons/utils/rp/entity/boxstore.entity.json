@@ -4,7 +4,7 @@
     "description": {
       "identifier": "utils:boxstore",
       "materials": { "default": "entity_alphatest" },
-      "textures": { "default": "textures/items/box" },
+      "textures": { "default": "textures/entity/boxstore" },
       "geometry": { "default": "geometry.boxstore" },
       "render_controllers": ["controller.render.boxstore"]
     }

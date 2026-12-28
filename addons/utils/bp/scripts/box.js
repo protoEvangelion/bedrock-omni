@@ -80,6 +80,11 @@ function summonBox(player, loc) {
     if (!ent) {
       ent = player.dimension.spawnEntity("utils:boxstore", target);
       player.setDynamicProperty(boxProp, ent.id);
+      try {
+        ent.nameTag = "Storage Box";
+      } catch {
+        /* ignore */
+      }
       console.log(`[box] spawned boxstore ${ent.id} at ${Math.floor(target.x)},${Math.floor(target.y)},${Math.floor(target.z)}`);
     } else {
       ent.teleport(target, { dimension: player.dimension });
@@ -498,10 +503,13 @@ export function initBox() {
     }
   });
 
+  // Storage Box item (left trigger / interact): just sets the chest down in
+  // front of the player. Left trigger on the chest opens the real inventory,
+  // right trigger (attack) on the chest opens the rules menu.
   const trigger = (player) => {
     if (!player) return;
+    if (player.isSneaking) return openMenu(player);
     summonBox(player, placeLoc(player));
-    openMenu(player);
   };
 
   world.afterEvents.entityHitBlock.subscribe((event) => {
