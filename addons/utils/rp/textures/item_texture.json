@@ -39,6 +39,7 @@
       "textures": "textures/items/tractortool"
     },
     "box": { "textures": "textures/items/box" },
+    "backpack": { "textures": "textures/items/backpack" },
     "chunkloader": {
       "textures": "textures/items/chunkloader"
     }

@@ -2,6 +2,7 @@ import { EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, CustomForm, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { applyPickup, defaultConfig, inGroup, presetLabel, prettyId } from "./boxdata.js";
+import { isWearingBackpack } from "./backpack.js";
 
 // ---------------------------------------------------------------------------
 // Storage Box (container entity version)
@@ -434,6 +435,8 @@ function onPickup(event) {
     const stack = event.item.getComponent("minecraft:item")?.itemStack;
     if (!stack) return;
     if (!ownsBox(player)) return;
+    // wearing the Aether Backpack: its own collector handles pickups instead
+    if (isWearingBackpack(player)) return;
 
     const cfg = getCfg(player);
     const counts = countsOf(player);
