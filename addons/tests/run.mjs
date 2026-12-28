@@ -460,6 +460,13 @@ test("box presets classify common items", () => {
   assert.ok(boxRules.matchPreset("minecraft:diamond", "gems"));
   assert.ok(boxRules.matchPreset("minecraft:bread", "food"));
   assert.ok(boxRules.matchPreset("minecraft:bone", "mobdrops"));
+  assert.ok(boxRules.matchPreset("minecraft:piston", "build"));
+  assert.ok(boxRules.matchPreset("minecraft:observer", "build"));
+  assert.ok(boxRules.matchPreset("minecraft:hopper", "build"));
+  assert.ok(boxRules.matchPreset("minecraft:diamond_pickaxe", "tools"));
+  assert.ok(boxRules.matchPreset("minecraft:iron_sword", "tools"));
+  assert.ok(boxRules.matchPreset("minecraft:shears", "tools"));
+  assert.ok(!boxRules.matchPreset("minecraft:dirt", "tools"));
   assert.ok(!boxRules.matchPreset("minecraft:poppy", "wood"));
 });
 
