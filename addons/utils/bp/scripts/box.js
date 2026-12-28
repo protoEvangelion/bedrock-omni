@@ -792,9 +792,160 @@ export function initBox() {
     }
   });
 
+  // Rough server health sample: real ms between 20-tick (1 s) callbacks.
+  let lastSample = Date.now();
+  const secDeltas = [];
+  system.runInterval(() => {
+    const now = Date.now();
+    secDeltas.push(now - lastSample);
+    lastSample = now;
+    if (secDeltas.length > 30) secDeltas.shift();
+  }, 20);
+
   // Diagnostic: /scriptevent utils:boxinfo dumps every online player's box config
   system.afterEvents.scriptEventReceive.subscribe((event) => {
     try {
+      if (event.id === "utils:dump") {
+        const n = String(event.message ?? "")
+          .split(/\s+/)
+          .map(Number)
+          .filter(Number.isFinite);
+        if (n.length >= 6) {
+          const [x1, y1, z1, x2, y2, z2] = n;
+          const dim = world.getDimension("minecraft:overworld");
+          const lines = [];
+          for (let y = y1; y <= y2; y++) {
+            const layer = [];
+            for (let z = z1; z <= z2; z++) {
+              for (let x = x1; x <= x2; x++) {
+                const id = dim.getBlock({ x, y, z })?.typeId;
+                if (id && id !== "minecraft:air") {
+                  let extra = "";
+                  if (id === "minecraft:piston" || id === "minecraft:sticky_piston" || id === "minecraft:observer" || id === "minecraft:repeater" || id === "minecraft:redstone_wire" || id === "minecraft:lever" || id === "minecraft:unpowered_repeater" || id === "minecraft:powered_repeater") {
+                    try {
+                      extra = JSON.stringify(dim.getBlock({ x, y, z }).permutation.getAllStates());
+                    } catch {
+                      /* ignore */
+                    }
+                  }
+                  layer.push(`${x},${y},${z}=${id.replace("minecraft:", "")}${extra}`);
+                }
+              }
+            }
+            if (layer.length) lines.push(`y${y}: ${layer.join(" ")}`);
+          }
+          log(`dump:\n${lines.join("\n")}`);
+        }
+      }
+      if (event.id === "utils:map") {
+        const nums = String(event.message ?? "")
+          .split(/\s+/)
+          .map((n) => Number(n))
+          .filter((n) => Number.isFinite(n));
+        const [cx, cy, cz] = nums.length >= 3 ? nums : [-460, 80, 1130];
+        const r = 9;
+        const dim = world.getDimension("minecraft:overworld");
+        const sym = (id) => {
+          if (id === "minecraft:air") return ".";
+          if (id === "minecraft:water" || id === "minecraft:flowing_water") return "~";
+          if (id === "minecraft:kelp") return "K";
+          if (id === "minecraft:piston") return "P";
+          if (id === "minecraft:sticky_piston") return "S";
+          if (id === "minecraft:observer") return "O";
+          if (id === "minecraft:hopper") return "H";
+          if (id === "minecraft:glass") return "G";
+          if (id === "minecraft:glass_pane") return "|";
+          if (id === "minecraft:smoker") return "M";
+          if (id === "minecraft:redstone_wire") return "r";
+          if (id === "minecraft:redstone_block") return "R";
+          if (id === "minecraft:redstone_torch") return "t";
+          if (id === "minecraft:stone") return " ";
+          return "?";
+        };
+        for (let y = cy - 3; y <= cy + 6; y++) {
+          let rows = "";
+          let hasFeature = false;
+          for (let z = cz - r; z <= cz + r; z++) {
+            let line = "";
+            for (let x = cx - r; x <= cx + r; x++) {
+              let ch = " ";
+              try {
+                const b = dim.getBlock({ x, y, z });
+                if (b) ch = sym(b.typeId);
+              } catch {
+                ch = "!";
+              }
+              if (ch !== "." && ch !== " ") hasFeature = true;
+              line += ch;
+            }
+            rows += `\n${line}`;
+          }
+          if (hasFeature) log(`map y=${y} x=${cx - r}..${cx + r} z=${cz - r}..${cz + r}:${rows}`);
+        }
+      }
+      if (event.id === "utils:scan") {
+        const nums = String(event.message ?? "")
+          .split(/\s+/)
+          .map((n) => Number(n))
+          .filter((n) => Number.isFinite(n));
+        const [cx, cy, cz] = nums.length >= 3 ? nums : [-264, 69, 1160];
+        const r = nums.length >= 4 ? Math.min(64, nums[3]) : 8;
+        const dim = world.getDimension("minecraft:overworld");
+        const counts = {};
+        let kelpInfo = "";
+        const waterYs = {};
+        for (let x = cx - r; x <= cx + r; x++) {
+          for (let z = cz - r; z <= cz + r; z++) {
+            for (let y = cy - 6; y <= cy + 10; y++) {
+              try {
+                const b = dim.getBlock({ x, y, z });
+                if (!b) continue;
+                const id = b.typeId;
+                counts[id] = (counts[id] ?? 0) + 1;
+                if (id === "minecraft:water" || id === "minecraft:flowing_water") {
+                  const key = `${x},${y},${z}`;
+                  if (Object.keys(waterYs).length < 40) waterYs[key] = true;
+                }
+                if ((id === "minecraft:kelp" || id === "minecraft:seagrass") && kelpInfo.length < 400) {
+                  const st = JSON.stringify(b.permutation.getAllStates());
+                  kelpInfo += ` (${x},${y},${z}) ${st}`;
+                }
+              } catch {
+                /* ignore */
+              }
+            }
+          }
+        }
+        const top = Object.entries(counts)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 14)
+          .map(([k, v]) => `${k}:${v}`)
+          .join(", ");
+        log(`scan ${cx},${cy},${cz}: ${top}`);
+        log(`scan kelp blocks:${kelpInfo || " none"}`);
+        log(`scan water sample: ${Object.keys(waterYs).slice(0, 30).join(" | ") || "none"}`);
+      }
+      if (event.id === "utils:diag") {
+        const avg = secDeltas.length ? Math.round(secDeltas.reduce((a, b) => a + b, 0) / secDeltas.length) : 0;
+        const max = secDeltas.length ? Math.max(...secDeltas) : 0;
+        log(`tick pacing: avg ${avg} ms/sec, worst ${max} ms (1000 = perfect 20 TPS)`);
+        for (const p of world.getAllPlayers()) {
+          const counts = {};
+          try {
+            for (const e of p.dimension.getEntities({ location: p.location, maxDistance: 32 })) {
+              counts[e.typeId] = (counts[e.typeId] ?? 0) + 1;
+            }
+          } catch {
+            /* ignore */
+          }
+          const top = Object.entries(counts)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 8)
+            .map(([k, v]) => `${k}:${v}`)
+            .join(", ");
+          log(`diag ${p.name} at ${Math.floor(p.location.x)},${Math.floor(p.location.y)},${Math.floor(p.location.z)} entities(32): ${top}`);
+        }
+      }
       if (event.id !== "utils:boxinfo") return;
       for (const p of world.getAllPlayers()) {
         const cfg = getCfg(p);
