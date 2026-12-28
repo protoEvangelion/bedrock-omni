@@ -958,7 +958,16 @@ export function initBox() {
             .slice(0, 8)
             .map(([k, v]) => `${k}:${v}`)
             .join(", ");
-          log(`diag ${p.name} at ${Math.floor(p.location.x)},${Math.floor(p.location.y)},${Math.floor(p.location.z)} entities(32): ${top}`);
+          let wornInfo = "";
+          try {
+            const eq = p.getComponent("minecraft:equippable");
+            const chest = eq?.getEquipment("Chest")?.typeId ?? "none";
+            const nv = p.getEffect("night_vision");
+            wornInfo = ` chest=${chest} nv=${nv ? nv.duration : 0} flying=${!!p.isFlying}`;
+          } catch {
+            /* ignore */
+          }
+          log(`diag ${p.name} at ${Math.floor(p.location.x)},${Math.floor(p.location.y)},${Math.floor(p.location.z)}${wornInfo} entities(32): ${top}`);
         }
       }
       if (event.id !== "utils:boxinfo") return;

@@ -332,6 +332,25 @@ export function initBackpack() {
   // Also open with /scriptevent utils:backpack
   system.afterEvents.scriptEventReceive.subscribe((event) => {
     try {
+      if (event.id === "utils:bpinfo") {
+        for (const p of world.getAllPlayers()) {
+          const counts = getCounts(p);
+          const cfg = getCfg(p);
+          const stacks = Object.entries(counts).filter(([, n]) => n > 0);
+          try {
+            console.log(
+              `[backpack] info ${p.name}: worn=${isWearingBackpack(p)} view=${getView(p)} page=${getPage(p)} types=${stacks.length} total=${stacks.reduce((s, [, n]) => s + n, 0)} collector=${cfg.collector} deleteUnmatched=${cfg.deleteUnmatched} groups=${cfg.groups.length} top=${stacks
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 6)
+                .map(([k, v]) => `${k}:${v}`)
+                .join(", ")}`,
+            );
+          } catch {
+            /* ignore */
+          }
+        }
+        return;
+      }
       if (event.id !== "utils:backpack") return;
       const player =
         event.initiator?.typeId === "minecraft:player" ? event.initiator : world.getAllPlayers()[0];
