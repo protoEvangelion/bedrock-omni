@@ -228,7 +228,7 @@ export const CONFIG = {
 
   // Log every flight mode change with the full input state. Turn off once the
   // controller feels right; it is one line per transition, not per tick.
-  debugModeChanges: true,
+  debugModeChanges: false,
 
   tether: {
     distance: 2.6, // how far behind the player the mob is towed
