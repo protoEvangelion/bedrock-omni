@@ -400,6 +400,67 @@ test("the miner's lantern grants night vision while held", () => {
   assert.ok(player.effects.has("night_vision"), "the lantern should also work from the off hand");
 });
 
+// ---------------------------------------------------------------- storage box rules
+const boxRules = await import("../utils/bp/scripts/boxdata.js");
+const boxCfg = boxRules.defaultConfig();
+const boxItems = boxRules.defaultBox();
+
+test("box rules: matching group items are stored, others deleted when deleteUnmatched", () => {
+  const wood = boxRules.applyPickup(boxItems, boxCfg, "minecraft:oak_log", 8);
+  assert.equal(wood.store, 8);
+  assert.equal(wood.destroy, 0);
+  const junk = boxRules.applyPickup(boxItems, boxCfg, "minecraft:poppy", 1);
+  assert.equal(junk.destroy, 1);
+  assert.equal(junk.store, 0);
+});
+
+test("box rules: collector off passes everything through", () => {
+  const cfg = boxRules.defaultConfig();
+  cfg.collector = false;
+  const r = boxRules.applyPickup(boxItems, cfg, "minecraft:oak_log", 4);
+  assert.equal(r.pass, 4);
+  assert.equal(r.store, 0);
+});
+
+test("box rules: ignored item passes through to the player", () => {
+  const cfg = boxRules.defaultConfig();
+  cfg.ignore.push("minecraft:oak_log");
+  const r = boxRules.applyPickup(boxItems, cfg, "minecraft:oak_log", 4);
+  assert.equal(r.pass, 4);
+});
+
+test("box rules: max cap deletes the overflow", () => {
+  const cfg = boxRules.defaultConfig();
+  cfg.max["minecraft:oak_log"] = 10;
+  const box = { items: { "minecraft:oak_log": 7 } };
+  const r = boxRules.applyPickup(box, cfg, "minecraft:oak_log", 6);
+  assert.equal(r.store, 3);
+  assert.equal(r.destroy, 3);
+});
+
+test("box storage: add, remove and sorted listing with stack counts", () => {
+  const box = boxRules.defaultBox();
+  boxRules.addToBox(box, "minecraft:oak_log", 130);
+  boxRules.addToBox(box, "minecraft:diamond", 5);
+  assert.equal(boxRules.removeFromBox(box, "minecraft:oak_log", 65), 65);
+  assert.equal(box.items["minecraft:oak_log"], 65);
+  const rows = boxRules.listItems(box, boxRules.defaultConfig(), "all");
+  assert.equal(rows[0].id, "minecraft:oak_log");
+  assert.equal(rows[0].stacks, 2);
+  const gems = boxRules.listItems(box, boxRules.defaultConfig(), boxRules.defaultConfig().groups[1]);
+  assert.equal(gems.length, 1);
+  assert.equal(gems[0].id, "minecraft:diamond");
+});
+
+test("box presets classify common items", () => {
+  assert.ok(boxRules.matchPreset("minecraft:oak_log", "wood"));
+  assert.ok(boxRules.matchPreset("minecraft:iron_ore", "ores"));
+  assert.ok(boxRules.matchPreset("minecraft:diamond", "gems"));
+  assert.ok(boxRules.matchPreset("minecraft:bread", "food"));
+  assert.ok(boxRules.matchPreset("minecraft:bone", "mobdrops"));
+  assert.ok(!boxRules.matchPreset("minecraft:poppy", "wood"));
+});
+
 // ---------------------------------------------------------------- reporting
 const failed = results.filter((r) => !r.ok);
 for (const r of results) {
