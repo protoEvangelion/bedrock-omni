@@ -743,6 +743,15 @@ export function initBox() {
     try {
       if (event.target?.typeId !== ENTITY) return;
       const player = event.player;
+      if (boxEntity(player)?.id !== event.target.id) {
+        event.cancel = true;
+        try {
+          player.sendMessage("\u00a7cThat is someone else's Storage Box");
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
       if (player.isSneaking) {
         event.cancel = true;
         openViewMenu(player);
@@ -758,6 +767,7 @@ export function initBox() {
       const player = event.damagingEntity;
       if (!player || player.typeId !== "minecraft:player") return;
       if (event.hitEntity?.typeId !== ENTITY) return;
+      if (boxEntity(player)?.id !== event.hitEntity.id) return;
       if (player.isSneaking) pickUpBox(player);
       else openViewMenu(player);
     } catch {
