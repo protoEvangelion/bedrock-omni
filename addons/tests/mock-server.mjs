@@ -271,6 +271,7 @@ export const world = {
       unsubscribe() {},
     },
     playerInteractWithEntity: { subscribe: (cb) => (handlers("before:playerInteractWithEntity").push(cb), cb), unsubscribe() {} },
+    playerInteractWithBlock: { subscribe: (cb) => (handlers("before:playerInteractWithBlock").push(cb), cb), unsubscribe() {} },
     entityItemPickup: {
       subscribe: (cb) => (handlers("before:entityItemPickup").push(cb), cb),
       unsubscribe() {},
