@@ -38,6 +38,7 @@
     "tractortool": {
       "textures": "textures/items/tractortool"
     },
+    "box": { "textures": "textures/items/box" },
     "chunkloader": {
       "textures": "textures/items/chunkloader"
     }

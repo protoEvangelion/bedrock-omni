@@ -253,6 +253,7 @@ export const IDS = {
   goldenDandelion: "utils:goldendandelion",
   tractorTool: "utils:tractortool",
   chunkLoader: "utils:chunkloader",
+  box: "utils:box",
   aquarium: "utils:aquarium",
   buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",
