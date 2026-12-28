@@ -36,7 +36,7 @@ export function matchPreset(id, preset) {
 
 export const defaultConfig = () => ({
   collector: true,
-  deleteUnmatched: true,
+  deleteUnmatched: false,
   ignore: [],
   max: {},
   groups: [

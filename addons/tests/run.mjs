@@ -406,10 +406,12 @@ const boxCfg = boxRules.defaultConfig();
 const boxItems = boxRules.defaultBox();
 
 test("box rules: matching group items are stored, others deleted when deleteUnmatched", () => {
-  const wood = boxRules.applyPickup(boxItems, boxCfg, "minecraft:oak_log", 8);
+  const strict = boxRules.defaultConfig();
+  strict.deleteUnmatched = true;
+  const wood = boxRules.applyPickup(boxItems, strict, "minecraft:oak_log", 8);
   assert.equal(wood.store, 8);
   assert.equal(wood.destroy, 0);
-  const junk = boxRules.applyPickup(boxItems, boxCfg, "minecraft:poppy", 1);
+  const junk = boxRules.applyPickup(boxItems, strict, "minecraft:poppy", 1);
   assert.equal(junk.destroy, 1);
   assert.equal(junk.store, 0);
 });
