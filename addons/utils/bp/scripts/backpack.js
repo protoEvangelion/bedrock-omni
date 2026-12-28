@@ -179,7 +179,8 @@ function withdraw(player, typeId) {
     const inv = player.getComponent("minecraft:inventory")?.container;
     let left = take;
     try {
-      left = inv?.addItem(new ItemStack(typeId, take))?.amount ?? take;
+      // Container.addItem returns undefined when everything fits
+      left = inv?.addItem(new ItemStack(typeId, take))?.amount ?? 0;
     } catch {
       left = take;
     }
