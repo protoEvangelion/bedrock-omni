@@ -96,6 +96,22 @@ function holdingBox(player) {
   return heldItem(player)?.typeId === IDS.box;
 }
 
+// A player only gets box pickup routing if they actually own a Storage Box:
+// one placed in the world or a box item somewhere in their inventory.
+function ownsBox(player) {
+  try {
+    if (chestBlock(player)) return true;
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (!inv) return false;
+    for (let i = 0; i < inv.size; i++) {
+      if (inv.getItem(i)?.typeId === IDS.box) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 function getPos(player) {
   try {
     const raw = player.getDynamicProperty(posProp);
@@ -373,6 +389,9 @@ function onPickup(event) {
 
     const cfg = getCfg(player);
     const container = chestContainer(player);
+    // players without a Storage Box (no placed chest, no box item) are never
+    // intercepted - normal vanilla pickups
+    if (!ownsBox(player)) return;
     // Counts come from the placed chest, or from the items stored inside the
     // box item when it is not placed (so rules and max caps work either way).
     const box = { items: {} };
