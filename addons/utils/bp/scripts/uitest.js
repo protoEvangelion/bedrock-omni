@@ -47,6 +47,12 @@ async function modal(player) {
   return root(player);
 }
 
+export function openBoxMenu(player) {
+  system.run(() => {
+    root(player).catch((err) => console.warn(`[uitest] form failed: ${err}`));
+  });
+}
+
 export function initUiTest() {
   system.afterEvents.scriptEventReceive.subscribe((event) => {
     try {

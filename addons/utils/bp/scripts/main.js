@@ -24,6 +24,7 @@ import { initLavaBoots } from "./lavaboots.js";
 import { initNetherHelmet } from "./netherhelmet.js";
 import { initChunkLoader } from "./chunkloader.js";
 import { initUiTest } from "./uitest.js";
+import { initBox } from "./box.js";
 
 // All of these work off events, so they only need subscribing.
 initOmnitool();
@@ -38,6 +39,7 @@ initLavaBoots();
 initNetherHelmet();
 initChunkLoader();
 initUiTest();
+initBox();
 
 // ---------------------------------------------------------------------------
 // The item identifiers moved from `jetpack:` to `utils:`. Swap any old jetpack
