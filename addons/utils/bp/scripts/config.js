@@ -186,12 +186,13 @@ export const CONFIG = {
     radiusChunks: 2,
   },
 
-  // Aether Machine Gun: hitscan burst, no ammo, durability per round.
+  // Aether Rifle (formerly Machine Gun): hitscan single shot per trigger pull,
+  // no ammo, durability per shot.
   gun: {
-    damagePerRound: 8, // 4 hearts per round
-    roundsPerBurst: 6, // one trigger pull = 6 rounds
-    ticksBetweenRounds: 2, // 10 rounds/second
-    cooldownTicks: 3, // min gap between trigger pulls
+    damagePerRound: 100, // one-shot kill (50 hearts)
+    roundsPerBurst: 1, // one trigger pull = one shot
+    ticksBetweenRounds: 2,
+    cooldownTicks: 6, // min gap between trigger pulls (0.3 s rifle cadence)
     range: 48,
     knockback: 0.12, // reduced punch
     durabilityPerRound: 1,
