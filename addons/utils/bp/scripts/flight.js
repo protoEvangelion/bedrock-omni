@@ -412,9 +412,9 @@ export function tickFlight(player) {
   // --- thruster FX --------------------------------------------------------
   const thrusting = cmd.throttle > 0;
   fxTick++;
-  // Boost gets a full stream, hover every other tick: keeps the particle
-  // budget honest on a 20 Hz loop.
-  const emitFx = thrusting && (cmd.mode === MODE.BOOST || fxTick % 2 === 0);
+  // Boost gets a stream every other tick, hover every fourth: halves the
+  // particle budget on a 20 Hz loop.
+  const emitFx = thrusting && (cmd.mode === MODE.BOOST ? fxTick % 2 === 0 : fxTick % 4 === 0);
   if (emitFx) {
     try {
       for (const pos of nozzlePositions(player)) {
