@@ -373,13 +373,17 @@ function onPickup(event) {
 
     const cfg = getCfg(player);
     const container = chestContainer(player);
-    // no chest placed: behave like normal Minecraft
-    if (!container) return;
+    // Counts come from the placed chest, or from the items stored inside the
+    // box item when it is not placed (so rules and max caps work either way).
     const box = { items: {} };
     if (container) {
       for (let i = 0; i < container.size; i++) {
         const it = container.getItem(i);
         if (it) box.items[it.typeId] = (box.items[it.typeId] ?? 0) + it.amount;
+      }
+    } else {
+      for (const it of readSaved(player)) {
+        box.items[it.typeId] = (box.items[it.typeId] ?? 0) + it.amount;
       }
     }
     const decision = applyPickup(box, cfg, stack.typeId, stack.amount);
@@ -422,11 +426,12 @@ function onPickup(event) {
               }
             }
           } else {
-            try {
-              player.getComponent("minecraft:inventory")?.container?.addItem(new ItemStack(typeId, store));
-            } catch {
-              /* ignore */
-            }
+            // chest not placed: keep the items inside the box until it is put down
+            const saved = readSaved(player);
+            const row = saved.find((x) => x.typeId === typeId);
+            if (row) row.amount += store;
+            else saved.push({ typeId, amount: store });
+            writeSaved(player, saved);
           }
         }
       } catch (err) {
@@ -482,7 +487,7 @@ async function settingsMenu(player) {
     return detailMenu(
       player,
       "Place chest",
-      "Places a real chest block in front of you and consumes the Storage Box item (break the chest to get the box back, items stay inside). Left trigger on the chest opens the normal chest screen.\n\nSneak + interact on the chest (or sneak + interact with the Storage Box item) opens this rules menu.",
+      "Places a real chest block in front of you and consumes the Storage Box item. Left trigger on the chest opens the normal chest screen.\n\nPunch (right trigger) the chest to open this rules menu holding any item. Sneak + mine the chest to pick the Storage Box back up - its items stay inside.",
       container ? stackSummary(container) : "No chest placed yet",
       "Place chest",
       async () => {
@@ -523,7 +528,7 @@ async function settingsMenu(player) {
     return detailMenu(
       player,
       "Ignore held item",
-      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - the box will never store them and never delete them.\n\nTo use it: hold the item you want to ignore and sneak + interact with the chest to open this menu.",
+      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - the box will never store them and never delete them.\n\nTo use it: hold the item you want to ignore and punch the chest to open this menu.",
       cfg.ignore.length ? cfg.ignore.map(prettyId).join(", ") : "nothing ignored",
       heldName ? `Ignore ${heldName}` : "Hold an item first",
       async () => {
@@ -542,7 +547,7 @@ async function settingsMenu(player) {
     return detailMenu(
       player,
       "Max for held item",
-      "Sets how many of the item in your hand the box is allowed to keep. Once the chest holds that many, extra items of the same type you pick up are deleted. Leave it blank to remove the limit.\n\nTo use it: hold the item you want to cap and sneak + interact with the chest to open this menu.",
+      "Sets how many of the item in your hand the box is allowed to keep. Once the box holds that many, extra items of the same type you pick up are deleted. Leave it blank to remove the limit.\n\nTo use it: hold the item you want to cap and punch the chest to open this menu.",
       heldName ? `${heldName}: ${cfg.max[held.typeId] ?? "no limit"}` : "hold an item to see its cap",
       heldName ? `Set max for ${heldName}` : "Hold an item first",
       async () => {
@@ -642,9 +647,9 @@ export function initBox() {
         event.cancel = true;
         const loc = event.block.location;
         const pos = getPos(player);
-        if (pos && pos.x === loc.x && pos.y === loc.y && pos.z === loc.z) {
+        if (player.isSneaking && pos && pos.x === loc.x && pos.y === loc.y && pos.z === loc.z) {
           system.run(() => pickUpBox(player));
-        } else {
+        } else if (player.isSneaking) {
           try {
             player.sendMessage("\u00a7cThat is someone else's Storage Box");
           } catch {
@@ -659,8 +664,19 @@ export function initBox() {
     }
   });
 
-  // Right trigger (attack) on the chest: no longer opens the menu (breaking the
-  // chest picks the box back up). Kept empty.
+  // Right trigger (attack / punch) on the chest: opens the rules menu.
+  // Sneak + attack (keep mining) picks the box back up instead.
+  world.afterEvents.playerStartBreakingBlock?.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player) return;
+      if (!isBoxChest(event.block)) return;
+      if (player.isSneaking) return;
+      openMenu(player);
+    } catch {
+      /* ignore */
+    }
+  });
 
   world.beforeEvents.entityItemPickup?.subscribe((event) => {
     try {
