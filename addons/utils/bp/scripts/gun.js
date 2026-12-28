@@ -145,10 +145,10 @@ function fireRound(player) {
       y: sy + view.y * gun.range,
       z: sz + view.z * gun.range,
     };
-    const steps = 16;
+    const steps = 48;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
-      player.dimension.spawnParticle("minecraft:critical_hit_emitter", {
+      player.dimension.spawnParticle("minecraft:basic_crit_particle", {
         x: sx + (end.x - sx) * t,
         y: sy + (end.y - sy) * t,
         z: sz + (end.z - sz) * t,
