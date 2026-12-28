@@ -80,13 +80,21 @@ function summonBox(player, loc) {
     if (!ent) {
       ent = player.dimension.spawnEntity("utils:boxstore", target);
       player.setDynamicProperty(boxProp, ent.id);
+      console.log(`[box] spawned boxstore ${ent.id} at ${Math.floor(target.x)},${Math.floor(target.y)},${Math.floor(target.z)}`);
     } else {
       ent.teleport(target, { dimension: player.dimension });
+      console.log(`[box] moved boxstore ${ent.id} to ${Math.floor(target.x)},${Math.floor(target.y)},${Math.floor(target.z)}`);
+    }
+    try {
+      player.sendMessage(`\u00a7aStorage chest at \u00a7f${Math.floor(target.x)} ${Math.floor(target.y)} ${Math.floor(target.z)}\u00a7r - tap it to open`);
+    } catch {
+      /* ignore */
     }
     return ent;
   } catch (err) {
     try {
       console.warn(`[box] summon failed: ${err}`);
+      player.sendMessage(`\u00a7cChest summon failed: ${err}`);
     } catch {
       /* ignore */
     }
