@@ -46,7 +46,14 @@ function getCfg(player) {
     if (typeof raw === "string") {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.groups)) {
-        // migrate: make sure every default group exists (new presets arrive here)
+        // migrate: old "Mob drops" group becomes "Misc"
+        for (const g of parsed.groups) {
+          if (g.preset === "mobdrops" || g.name === "Mob drops") {
+            g.preset = "misc";
+            g.name = "Misc";
+          }
+        }
+        // make sure every default group exists (new presets arrive here)
         for (const g of defaultConfig().groups) {
           if (!parsed.groups.some((x) => x.name === g.name || x.preset === g.preset)) parsed.groups.push(g);
         }
@@ -671,12 +678,12 @@ async function settingsMenu(player) {
     const modal = new ModalFormData()
       .title("New group")
       .textField("Group name", "e.g. Building")
-      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Mob drops", "Build / Redstone", "Tools"], 0);
+      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools"], 0);
     const res2 = await modal.show(player);
     if (!res2.canceled) {
       const values = res2.formValues ?? [];
       const name = String(values[0] ?? "").trim();
-      const preset = ["custom", "all", "wood", "gems", "ores", "food", "mobdrops", "build", "tools"][Number(values[1]) ?? 0] ?? "custom";
+      const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools"][Number(values[1]) ?? 0] ?? "custom";
       if (name && !cfg.groups.some((g) => g.name === name)) {
         cfg.groups.push({ name, preset, items: [] });
         saveCfg(player, cfg);

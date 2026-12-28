@@ -1,7 +1,7 @@
 // Pure storage + rule logic for the Storage Box. No Minecraft imports so it can
 // be unit tested in Node (tests/run.mjs).
 
-export const PRESET_NAMES = ["all", "wood", "gems", "ores", "food", "mobdrops", "build", "tools"];
+export const PRESET_NAMES = ["all", "wood", "gems", "ores", "food", "misc", "build", "tools"];
 
 const PRESET_LABELS = {
   all: "All items",
@@ -9,7 +9,7 @@ const PRESET_LABELS = {
   gems: "Gems",
   ores: "Ores",
   food: "Food",
-  mobdrops: "Mob drops",
+  misc: "Misc",
   build: "Build / Redstone",
   tools: "Tools",
 };
@@ -25,8 +25,8 @@ const PRESETS = {
   ores: (id) => /(_ore$|^minecraft:raw_|_ingot$|_nugget$|ancient_debris|netherite)/.test(id),
   food: (id) =>
     /(apple|bread|carrot|potato|beetroot|wheat|melon|pumpkin|cake|cookie|beef|pork|chicken|mutton|cod|salmon|stew|pie|berry|honey|egg|milk|kelp|dried_kelp)/.test(id),
-  mobdrops: (id) =>
-    /(bone|feather|leather|string|gunpowder|ender_pearl|blaze_rod|spider_eye|slime_ball|ghast_tear|magma_cream|rotten_flesh|wool|rabbit_hide|phantom_membrane|ink_sac|glow_ink_sac)/.test(id),
+  misc: (id) =>
+    /(bone|feather|leather|string|gunpowder|ender_pearl|blaze_rod|spider_eye|slime_ball|ghast_tear|magma_cream|rotten_flesh|wool|rabbit_hide|phantom_membrane|ink_sac|glow_ink_sac|paper|^minecraft:(book|sugar|egg|clay_ball|flint|saddle|name_tag|nautilus_shell|heart_of_the_sea|shulker_shell|nether_star|totem_of_undying|music_disc.*)$|_dye$|prismarine_crystals?|amethyst_shard|echo_shard|disc_fragment)/.test(id),
   build: (id) =>
     /(piston|observer|dispenser|dropper|hopper|redstone|repeater|comparator|lever|daylight_detector|note_block|^minecraft:tnt$|tripwire|slime_block|honey_block|scaffolding|ladder|_rail$|iron_bars|^minecraft:chain$|lightning_rod|target$)/.test(id),
   tools: (id) =>
@@ -50,7 +50,7 @@ export const defaultConfig = () => ({
     { name: "Gems", preset: "gems", items: [] },
     { name: "Ores", preset: "ores", items: [] },
     { name: "Food", preset: "food", items: [] },
-    { name: "Mob drops", preset: "mobdrops", items: [] },
+    { name: "Misc", preset: "misc", items: [] },
     { name: "Build", preset: "build", items: [] },
     { name: "Tools", preset: "tools", items: [] },
   ],
