@@ -462,6 +462,8 @@ test("box presets classify common items", () => {
   assert.ok(boxRules.matchPreset("minecraft:bone", "misc"));
   assert.ok(boxRules.matchPreset("minecraft:paper", "misc"));
   assert.ok(boxRules.matchPreset("minecraft:red_dye", "misc"));
+  assert.ok(boxRules.matchPreset("minecraft:magma_block", "misc"));
+  assert.ok(boxRules.matchPreset("minecraft:red_carpet", "misc"));
   assert.ok(boxRules.matchPreset("minecraft:piston", "build"));
   assert.ok(boxRules.matchPreset("minecraft:observer", "build"));
   assert.ok(boxRules.matchPreset("minecraft:hopper", "build"));

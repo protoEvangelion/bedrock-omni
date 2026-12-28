@@ -26,7 +26,7 @@ const PRESETS = {
   food: (id) =>
     /(apple|bread|carrot|potato|beetroot|wheat|melon|pumpkin|cake|cookie|beef|pork|chicken|mutton|cod|salmon|stew|pie|berry|honey|egg|milk|kelp|dried_kelp)/.test(id),
   misc: (id) =>
-    /(bone|feather|leather|string|gunpowder|ender_pearl|blaze_rod|spider_eye|slime_ball|ghast_tear|magma_cream|rotten_flesh|wool|rabbit_hide|phantom_membrane|ink_sac|glow_ink_sac|paper|^minecraft:(book|sugar|egg|clay_ball|flint|saddle|name_tag|nautilus_shell|heart_of_the_sea|shulker_shell|nether_star|totem_of_undying|music_disc.*)$|_dye$|prismarine_crystals?|amethyst_shard|echo_shard|disc_fragment)/.test(id),
+    /(bone|feather|leather|string|gunpowder|ender_pearl|blaze_rod|spider_eye|slime_ball|ghast_tear|magma_cream|rotten_flesh|wool|rabbit_hide|phantom_membrane|ink_sac|glow_ink_sac|paper|^minecraft:(book|sugar|egg|clay_ball|flint|saddle|name_tag|nautilus_shell|heart_of_the_sea|shulker_shell|nether_star|totem_of_undying|music_disc.*)$|_dye$|prismarine_crystals?|amethyst_shard|echo_shard|disc_fragment|magma_block|_carpet$|glazed_terracotta|terracotta|_concrete)/.test(id),
   build: (id) =>
     /(piston|observer|dispenser|dropper|hopper|redstone|repeater|comparator|lever|daylight_detector|note_block|^minecraft:tnt$|tripwire|slime_block|honey_block|scaffolding|ladder|_rail$|iron_bars|^minecraft:chain$|lightning_rod|target$)/.test(id),
   tools: (id) =>
