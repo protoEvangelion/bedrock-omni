@@ -1,0 +1,133 @@
+// Pure storage + rule logic for the Storage Box. No Minecraft imports so it can
+// be unit tested in Node (tests/run.mjs).
+
+export const PRESET_NAMES = ["all", "wood", "gems", "ores", "food", "mobdrops"];
+
+const PRESET_LABELS = {
+  all: "All items",
+  wood: "Wood",
+  gems: "Gems",
+  ores: "Ores",
+  food: "Food",
+  mobdrops: "Mob drops",
+};
+
+const PRESETS = {
+  all: () => true,
+  wood: (id) =>
+    /(_log|_wood|planks|_fence|_gate|_door|_trapdoor|_sign|_boat|_sapling|_leaves)$/.test(id) ||
+    /planks|_fence|_gate|_door|_trapdoor|_sign|_boat/.test(id) ||
+    /^minecraft:(stick|chest|barrel|crafting_table|oak_log|spruce_log|birch_log|jungle_log|acacia_log|dark_oak_log|mangrove_log|cherry_log|pale_oak_log)$/.test(id),
+  gems: (id) =>
+    /(diamond|emerald|amethyst|lapis|redstone|quartz|glowstone|coal)/.test(id) && !/_ore$/.test(id),
+  ores: (id) => /(_ore$|^minecraft:raw_|_ingot$|_nugget$|ancient_debris|netherite)/.test(id),
+  food: (id) =>
+    /(apple|bread|carrot|potato|beetroot|wheat|melon|pumpkin|cake|cookie|beef|pork|chicken|mutton|cod|salmon|stew|pie|berry|honey|egg|milk|kelp|dried_kelp)/.test(id),
+  mobdrops: (id) =>
+    /(bone|feather|leather|string|gunpowder|ender_pearl|blaze_rod|spider_eye|slime_ball|ghast_tear|magma_cream|rotten_flesh|wool|rabbit_hide|phantom_membrane|ink_sac|glow_ink_sac)/.test(id),
+};
+
+export const presetLabel = (preset) => PRESET_LABELS[preset] ?? preset;
+
+export function matchPreset(id, preset) {
+  const fn = PRESETS[preset];
+  return fn ? fn(id) : false;
+}
+
+export const defaultConfig = () => ({
+  collector: true,
+  deleteUnmatched: true,
+  ignore: [],
+  max: {},
+  groups: [
+    { name: "Wood", preset: "wood", items: [] },
+    { name: "Gems", preset: "gems", items: [] },
+    { name: "Ores", preset: "ores", items: [] },
+    { name: "Food", preset: "food", items: [] },
+    { name: "Mob drops", preset: "mobdrops", items: [] },
+  ],
+});
+
+export const defaultBox = () => ({ items: {} });
+
+export function inGroup(id, group) {
+  if (group.items && group.items.includes(id)) return true;
+  return group.preset && group.preset !== "custom" ? matchPreset(id, group.preset) : false;
+}
+
+export function groupOf(id, cfg) {
+  for (const g of cfg.groups) if (inGroup(id, g)) return g;
+  return undefined;
+}
+
+export function groupTotals(box, cfg, group) {
+  let items = 0;
+  let total = 0;
+  for (const [id, count] of Object.entries(box.items)) {
+    if (group === "all" || inGroup(id, group)) {
+      items++;
+      total += count;
+    }
+  }
+  return { types: items, total };
+}
+
+/**
+ * Decide what happens to a picked-up item. Returns:
+ *   { store, destroy, pass } counts.
+ *   pass  -> leave the pickup alone so it lands in the normal inventory
+ *   store -> quietly added to the box
+ *   destroy -> deleted (does not meet the filter / over the max)
+ */
+export function applyPickup(box, cfg, id, amount) {
+  const out = { store: amount, destroy: 0, pass: 0 };
+  if (!cfg.collector) return { store: 0, destroy: 0, pass: amount };
+  if (cfg.ignore.includes(id)) return { store: 0, destroy: 0, pass: amount };
+
+  const group = groupOf(id, cfg);
+  if (!group) {
+    if (cfg.deleteUnmatched) return { store: 0, destroy: amount, pass: 0 };
+    return { store: 0, destroy: 0, pass: amount };
+  }
+
+  const cap = Number.isFinite(cfg.max[id]) ? cfg.max[id] : Infinity;
+  const current = box.items[id] ?? 0;
+  const room = Math.max(0, cap - current);
+  const store = Math.min(amount, room);
+  const destroy = amount - store;
+  return { store, destroy, pass: 0 };
+}
+
+export function addToBox(box, id, amount) {
+  box.items[id] = (box.items[id] ?? 0) + amount;
+  return box;
+}
+
+export function removeFromBox(box, id, amount) {
+  const have = box.items[id] ?? 0;
+  const take = Math.min(have, amount);
+  const left = have - take;
+  if (left > 0) box.items[id] = left;
+  else delete box.items[id];
+  return take;
+}
+
+// Sorted list of stacks for a menu page: biggest counts first, then id.
+export function listItems(box, cfg, group, maxFor = () => 64) {
+  const rows = [];
+  for (const [id, count] of Object.entries(box.items)) {
+    if (group !== "all" && !inGroup(id, group)) continue;
+    const max = Math.max(1, maxFor(id) || 64);
+    rows.push({ id, count, stacks: Math.ceil(count / max), max });
+  }
+  rows.sort((a, b) => b.count - a.count || a.id.localeCompare(b.id));
+  return rows;
+}
+
+export function prettyId(id) {
+  return id
+    .replace(/^minecraft:/, "")
+    .replace(/^utils:/, "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
