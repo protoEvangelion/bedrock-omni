@@ -273,10 +273,20 @@ function storeToContainer(player, view) {
   writeSaved(player, rest);
 }
 
+function viewLabel(view) {
+  return view === "all" ? "All" : view;
+}
+
 function applyView(player, view) {
   containerToStore(player);
   setView(player, view);
   storeToContainer(player, view);
+  try {
+    const ent = boxEntity(player);
+    if (ent) ent.nameTag = `Storage Box - ${viewLabel(view)}`;
+  } catch {
+    /* ignore */
+  }
 }
 
 function countsOf(player) {
@@ -326,7 +336,7 @@ function spawnBox(player, loc) {
       ent = player.dimension.spawnEntity(ENTITY, target);
       player.setDynamicProperty(entityProp, ent.id);
       try {
-        ent.nameTag = "Storage Box";
+        ent.nameTag = `Storage Box - ${viewLabel(getView(player))}`;
       } catch {
         /* ignore */
       }
