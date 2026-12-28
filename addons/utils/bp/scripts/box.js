@@ -1,67 +1,44 @@
 import { EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
-import { applyPickup, defaultConfig, presetLabel, prettyId } from "./boxdata.js";
+import { applyPickup, defaultConfig, inGroup, presetLabel, prettyId } from "./boxdata.js";
 
 // ---------------------------------------------------------------------------
-// Storage Box
+// Storage Box (container entity version)
 //
-// Storage is a REAL vanilla chest block (27 slots) placed in the world, so the
-// stacks are always visible and open the normal chest screen (grid, icons,
-// drag out) - no custom model involved.
-//   - Storage Box item, left trigger / interact: sets the chest down in front
-//     of you (sneak + interact = rules menu).
-//   - Left trigger / interact on the chest: opens the vanilla inventory.
-//   - Right trigger / attack on the chest: opens the rules menu (menu edits
-//     the item in your hand: ignore / max).
-//   - Everything you pick up is routed by the rules and merged, stacked and
-//     sorted into the chest.
+// The placed box is a container entity (utils:boxstore, 27 slots) with a void
+// chest look, so tapping it opens the real 3x9 chest screen with the player's
+// inventory below. State:
+//   - the entity container holds the stacks currently shown (the active view)
+//   - player dynamic property ut_box_saved holds the stacks hidden by the view
+//     filter (and the stacks carried inside the box item while it is in hand)
+//   - ut_box_view holds the active group name ("all" or a group name)
+//   - ut_box_cfg holds the rules / groups
+//
+// Controls:
+//   - Storage Box item, interact (not sneaking): sets the box down (item is
+//     consumed).
+//   - Tap the box: real 3x9 inventory screen (current view).
+//   - Sneak + tap the box, or sneak + interact with the item: groups modal
+//     (pick the view group / Settings).
+//   - Punch the box: same groups modal. Sneak + punch: pick the box back up
+//     (contents kept inside the box item, nothing drops).
 // ---------------------------------------------------------------------------
 
 const cfgProp = "ut_box_cfg";
-const posProp = "ut_box_pos";
+const entityProp = "ut_box_id";
 const savedProp = "ut_box_saved";
-const legacyEntityProp = "ut_box_id";
+const viewProp = "ut_box_view";
 
-function readSaved(player) {
+function log(msg) {
   try {
-    const raw = player.getDynamicProperty(savedProp);
-    if (typeof raw === "string" && raw.length > 1) {
-      const arr = JSON.parse(raw);
-      if (Array.isArray(arr)) return arr;
-    }
-  } catch {
-    /* ignore */
-  }
-  return [];
-}
-
-function writeSaved(player, items) {
-  try {
-    player.setDynamicProperty(savedProp, JSON.stringify(items));
+    console.log(`[box] ${msg}`);
   } catch {
     /* ignore */
   }
 }
 
-// Takes 1 Storage Box out of the main hand when the chest is set down.
-function consumeHeldBox(player) {
-  try {
-    const eq = player.getComponent("minecraft:equippable");
-    if (!eq) return false;
-    const item = eq.getEquipment(EquipmentSlot.Mainhand);
-    if (!item || item.typeId !== IDS.box) return false;
-    if (item.amount > 1) {
-      item.amount -= 1;
-      eq.setEquipment(EquipmentSlot.Mainhand, item);
-    } else {
-      eq.setEquipment(EquipmentSlot.Mainhand, undefined);
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
+// ---------------------------------------------------------------- properties
 
 function getCfg(player) {
   try {
@@ -84,6 +61,56 @@ function saveCfg(player, cfg) {
   }
 }
 
+function readSaved(player) {
+  try {
+    const raw = player.getDynamicProperty(savedProp);
+    if (typeof raw === "string" && raw.length > 1) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) return arr;
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function writeSaved(player, items) {
+  try {
+    player.setDynamicProperty(savedProp, JSON.stringify(items));
+  } catch {
+    /* ignore */
+  }
+}
+
+function storeAdd(player, typeId, amount) {
+  if (amount <= 0) return;
+  const saved = readSaved(player);
+  const row = saved.find((x) => x.typeId === typeId);
+  if (row) row.amount += amount;
+  else saved.push({ typeId, amount });
+  writeSaved(player, saved);
+}
+
+function getView(player) {
+  try {
+    const v = player.getDynamicProperty(viewProp);
+    if (typeof v === "string" && v.length > 0) return v;
+  } catch {
+    /* ignore */
+  }
+  return "all";
+}
+
+function setView(player, name) {
+  try {
+    player.setDynamicProperty(viewProp, name);
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------------------------------------------------------------- entity / items
+
 function heldItem(player) {
   try {
     return player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand);
@@ -96,11 +123,48 @@ function holdingBox(player) {
   return heldItem(player)?.typeId === IDS.box;
 }
 
-// A player only gets box pickup routing if they actually own a Storage Box:
-// one placed in the world or a box item somewhere in their inventory.
+function consumeHeldBox(player) {
+  try {
+    const eq = player.getComponent("minecraft:equippable");
+    if (!eq) return false;
+    const item = eq.getEquipment(EquipmentSlot.Mainhand);
+    if (!item || item.typeId !== IDS.box) return false;
+    if (item.amount > 1) {
+      item.amount -= 1;
+      eq.setEquipment(EquipmentSlot.Mainhand, item);
+    } else {
+      eq.setEquipment(EquipmentSlot.Mainhand, undefined);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const ENTITY = "utils:boxstore";
+
+function boxEntity(player) {
+  try {
+    const id = player.getDynamicProperty(entityProp);
+    if (typeof id !== "string" || !id) return undefined;
+    const ent = world.getEntity(id);
+    return ent && ent.isValid && ent.typeId === ENTITY ? ent : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function boxContainer(player) {
+  try {
+    return boxEntity(player)?.getComponent("minecraft:inventory")?.container;
+  } catch {
+    return undefined;
+  }
+}
+
 function ownsBox(player) {
   try {
-    if (chestBlock(player)) return true;
+    if (boxEntity(player)) return true;
     const inv = player.getComponent("minecraft:inventory")?.container;
     if (!inv) return false;
     for (let i = 0; i < inv.size; i++) {
@@ -112,54 +176,6 @@ function ownsBox(player) {
   return false;
 }
 
-function getPos(player) {
-  try {
-    const raw = player.getDynamicProperty(posProp);
-    if (typeof raw === "string") {
-      const p = JSON.parse(raw);
-      if (p && typeof p.x === "number" && typeof p.y === "number" && typeof p.z === "number") return p;
-    }
-  } catch {
-    /* ignore */
-  }
-  return undefined;
-}
-
-function savePos(player, pos) {
-  try {
-    player.setDynamicProperty(posProp, JSON.stringify(pos));
-  } catch {
-    /* ignore */
-  }
-}
-
-function samePos(a, b) {
-  return !!a && !!b && a.x === b.x && a.y === b.y && a.z === b.z;
-}
-
-function blockAt(pos) {
-  try {
-    return world.getDimension(pos.dim).getBlock({ x: pos.x, y: pos.y, z: pos.z });
-  } catch {
-    return undefined;
-  }
-}
-
-function chestBlock(player) {
-  const pos = getPos(player);
-  if (!pos) return undefined;
-  const b = blockAt(pos);
-  return b && b.typeId === "minecraft:chest" ? b : undefined;
-}
-
-function chestContainer(player) {
-  try {
-    return chestBlock(player)?.getComponent("minecraft:inventory")?.container;
-  } catch {
-    return undefined;
-  }
-}
-
 function maxFor(typeId) {
   try {
     return new ItemStack(typeId, 1).maxAmount || 64;
@@ -168,9 +184,6 @@ function maxFor(typeId) {
   }
 }
 
-// Insert a stack into the chest: merge into partial stacks of the same item,
-// then fill empty slots, then sort the whole chest by item id so it is always
-// organised. Returns how many items could not fit.
 function insertItems(container, typeId, amount) {
   let left = amount;
   const max = maxFor(typeId);
@@ -200,26 +213,10 @@ function sortContainer(container) {
       if (item) items.push(item);
     }
     items.sort((a, b) => a.typeId.localeCompare(b.typeId) || b.amount - a.amount);
-    for (let i = 0; i < container.size; i++) {
-      container.setItem(i, items[i]);
-    }
+    for (let i = 0; i < container.size; i++) container.setItem(i, items[i]);
   } catch {
     /* ignore */
   }
-}
-
-function stackSummary(container) {
-  if (!container) return "no chest placed";
-  let stacks = 0;
-  let total = 0;
-  for (let i = 0; i < container.size; i++) {
-    const item = container.getItem(i);
-    if (item) {
-      stacks++;
-      total += item.amount;
-    }
-  }
-  return `${stacks} stacks, ${total} items`;
 }
 
 function readAll(container) {
@@ -232,27 +229,79 @@ function readAll(container) {
   return out;
 }
 
-// Take the contents of the old (invisible) boxstore entity, if one still
-// exists, so no items are lost when the chest becomes a real block.
-function drainLegacyEntity(player) {
-  const out = [];
-  try {
-    const id = player.getDynamicProperty(legacyEntityProp);
-    if (typeof id !== "string") return out;
-    const ent = world.getEntity(id);
-    player.setDynamicProperty(legacyEntityProp, "");
-    if (!ent || !ent.isValid) return out;
-    const cont = ent.getComponent("minecraft:inventory")?.container;
-    out.push(...readAll(cont));
-    ent.remove();
-  } catch {
-    /* ignore */
+function addToList(list, typeId, amount) {
+  if (amount <= 0) return;
+  const row = list.find((x) => x.typeId === typeId);
+  if (row) row.amount += amount;
+  else list.push({ typeId, amount });
+}
+
+// Move everything in the container back into the hidden store.
+function containerToStore(player) {
+  const container = boxContainer(player);
+  if (!container) return;
+  const items = readAll(container);
+  if (!items.length) return;
+  const saved = readSaved(player);
+  for (const it of items) addToList(saved, it.typeId, it.amount);
+  writeSaved(player, saved);
+  for (let i = 0; i < container.size; i++) container.setItem(i, undefined);
+}
+
+function matchesView(typeId, cfg, view) {
+  if (view === "all") return true;
+  const g = cfg.groups.find((x) => x.name === view);
+  return g ? inGroup(typeId, g) : true;
+}
+
+// Move the items that match the active view out of the hidden store and into
+// the container (as much as fits).
+function storeToContainer(player, view) {
+  const container = boxContainer(player);
+  if (!container) return;
+  const cfg = getCfg(player);
+  const saved = readSaved(player);
+  const rest = [];
+  for (const it of saved) {
+    if (it.amount > 0 && matchesView(it.typeId, cfg, view)) {
+      const left = insertItems(container, it.typeId, it.amount);
+      if (left > 0) rest.push({ typeId: it.typeId, amount: left });
+    } else if (it.amount > 0) {
+      rest.push(it);
+    }
   }
+  writeSaved(player, rest);
+}
+
+function applyView(player, view) {
+  containerToStore(player);
+  setView(player, view);
+  storeToContainer(player, view);
+}
+
+function countsOf(player) {
+  const out = {};
+  const container = boxContainer(player);
+  for (const it of readAll(container)) out[it.typeId] = (out[it.typeId] ?? 0) + it.amount;
+  for (const it of readSaved(player)) out[it.typeId] = (out[it.typeId] ?? 0) + it.amount;
   return out;
 }
 
-// Where to put the chest block: on top of the block you look at, never inside
-// your own body; if you look at your own block or the sky, 2 blocks ahead.
+function stackSummary(player) {
+  const counts = countsOf(player);
+  let total = 0;
+  let types = 0;
+  for (const n of Object.values(counts)) {
+    total += n;
+    types++;
+  }
+  const view = getView(player);
+  const hidden = readSaved(player).reduce((s, x) => s + x.amount, 0);
+  return `${types} item types, ${total} items${hidden > 0 ? ` (${hidden} hidden by view "${view}")` : ""}`;
+}
+
+// ---------------------------------------------------------------- placement
+
 function placeLoc(player) {
   const dir = player.getViewDirection();
   const h = Math.hypot(dir.x, dir.z) || 1;
@@ -260,72 +309,37 @@ function placeLoc(player) {
   if (hit) {
     const dx = hit.x + 0.5 - player.location.x;
     const dz = hit.z + 0.5 - player.location.z;
-    if (dx * dx + dz * dz > 1.6 * 1.6) return { x: hit.x, y: hit.y + 1, z: hit.z };
+    if (dx * dx + dz * dz > 1.6 * 1.6) return { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 };
   }
   return {
-    x: Math.floor(player.location.x + (dir.x / h) * 2),
+    x: player.location.x + (dir.x / h) * 2,
     y: Math.floor(player.location.y),
-    z: Math.floor(player.location.z + (dir.z / h) * 2),
+    z: player.location.z + (dir.z / h) * 2,
   };
 }
 
-// Place (or move) the real chest block in front of the player, carrying its
-// contents along.
-function summonBox(player, locIn) {
+function spawnBox(player, loc) {
   try {
-    const dim = player.dimension;
-    let loc = locIn ?? placeLoc(player);
-    const carried = drainLegacyEntity(player);
-    carried.push(...readSaved(player));
-    writeSaved(player, []);
-
-    // pick up the old chest (if any) and remember its items
-    const oldPos = getPos(player);
-    if (oldPos) {
-      const old = blockAt(oldPos);
-      if (old && old.typeId === "minecraft:chest") {
-        carried.push(...readAll(old.getComponent("minecraft:inventory")?.container));
-        old.setType("minecraft:air");
+    const target = loc ?? placeLoc(player);
+    let ent = boxEntity(player);
+    if (!ent) {
+      ent = player.dimension.spawnEntity(ENTITY, target);
+      player.setDynamicProperty(entityProp, ent.id);
+      try {
+        ent.nameTag = "Storage Box";
+      } catch {
+        /* ignore */
       }
+      log(`placed box ${ent.id} at ${Math.floor(target.x)},${Math.floor(target.y)},${Math.floor(target.z)} for ${player.name}`);
+    } else {
+      containerToStore(player);
+      ent.teleport(target, { dimension: player.dimension });
     }
-
-    // find a free block: wanted spot, then one above it
-    let block = dim.getBlock(loc);
-    if (!block || block.typeId !== "minecraft:air") {
-      const up = block ? dim.getBlock({ x: loc.x, y: loc.y + 1, z: loc.z }) : undefined;
-      if (up && up.typeId === "minecraft:air") {
-        loc = { x: loc.x, y: loc.y + 1, z: loc.z };
-        block = up;
-      }
-    }
-    if (!block || block.typeId !== "minecraft:air") {
-      player.sendMessage("\u00a7cNo free space for the chest - aim at open ground or air in front of you");
-      return undefined;
-    }
-
-    block.setType("minecraft:chest");
-    const pos = { x: loc.x, y: loc.y, z: loc.z, dim: dim.id };
-    savePos(player, pos);
-    const container = block.getComponent("minecraft:inventory")?.container;
-    if (container) {
-      for (const it of carried) {
-        const left = insertItems(container, it.typeId, it.amount);
-        if (left > 0) {
-          try {
-            player.getComponent("minecraft:inventory")?.container?.addItem(new ItemStack(it.typeId, left));
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-    }
-    console.log(`[box] placed chest at ${loc.x},${loc.y},${loc.z} for ${player.name}`);
-    player.sendMessage(`\u00a7aStorage chest at \u00a7f${loc.x} ${loc.y} ${loc.z}\u00a7r - tap it to open`);
-    return block;
+    return ent;
   } catch (err) {
     try {
-      console.warn(`[box] summon failed: ${err}`);
-      player.sendMessage(`\u00a7cChest summon failed: ${err}`);
+      console.warn(`[box] place failed: ${err}`);
+      player.sendMessage(`\u00a7cCould not place the box: ${err}`);
     } catch {
       /* ignore */
     }
@@ -333,19 +347,31 @@ function summonBox(player, locIn) {
   }
 }
 
-// Break the placed chest (owner only): items are stored inside the box item
-// data (player property) so nothing drops, and the Storage Box item returns to
-// the player. Next placement puts every item back into the new chest.
+function placeFromItem(player) {
+  if (!holdingBox(player)) return;
+  if (boxEntity(player)) {
+    // already placed (creative has a second item): just move it
+    if (!consumeHeldBox(player)) return;
+    spawnBox(player, placeLoc(player));
+    applyView(player, getView(player));
+    return;
+  }
+  if (!consumeHeldBox(player)) return;
+  if (spawnBox(player, placeLoc(player))) {
+    setView(player, "all");
+    storeToContainer(player, "all");
+    player.sendMessage("\u00a7aStorage Box placed - tap it to open, sneak + tap for groups");
+  }
+}
+
 function pickUpBox(player) {
   try {
-    const pos = getPos(player);
-    const block = pos ? blockAt(pos) : undefined;
-    if (!block || block.typeId !== "minecraft:chest") return;
-    const items = readAll(block.getComponent("minecraft:inventory")?.container);
-    block.setType("minecraft:air");
-    writeSaved(player, items);
+    const ent = boxEntity(player);
+    if (!ent) return;
+    containerToStore(player);
+    ent.remove();
     try {
-      player.setDynamicProperty(posProp, "");
+      player.setDynamicProperty(entityProp, "");
     } catch {
       /* ignore */
     }
@@ -364,20 +390,18 @@ function pickUpBox(player) {
         /* ignore */
       }
     }
-    console.log(`[box] ${player.name} picked up the chest (${items.length} stacks kept)`);
+    log(`${player.name} picked up the box`);
     player.sendMessage("\u00a7aStorage Box picked up - its items are kept inside");
   } catch (err) {
     try {
-      console.warn(`[box] pickup box failed: ${err}`);
+      console.warn(`[box] pick up failed: ${err}`);
     } catch {
       /* ignore */
     }
   }
 }
 
-// ---------------------------------------------------------------------------
-// Pickup routing
-// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------- pickup routing
 
 function onPickup(event) {
   try {
@@ -386,27 +410,12 @@ function onPickup(event) {
     if (event.item?.typeId !== "minecraft:item") return;
     const stack = event.item.getComponent("minecraft:item")?.itemStack;
     if (!stack) return;
+    if (!ownsBox(player)) return;
 
     const cfg = getCfg(player);
-    const container = chestContainer(player);
-    // players without a Storage Box (no placed chest, no box item) are never
-    // intercepted - normal vanilla pickups
-    if (!ownsBox(player)) return;
-    // Counts come from the placed chest, or from the items stored inside the
-    // box item when it is not placed (so rules and max caps work either way).
-    const box = { items: {} };
-    if (container) {
-      for (let i = 0; i < container.size; i++) {
-        const it = container.getItem(i);
-        if (it) box.items[it.typeId] = (box.items[it.typeId] ?? 0) + it.amount;
-      }
-    } else {
-      for (const it of readSaved(player)) {
-        box.items[it.typeId] = (box.items[it.typeId] ?? 0) + it.amount;
-      }
-    }
-    const decision = applyPickup(box, cfg, stack.typeId, stack.amount);
-    if (decision.pass > 0) return; // vanilla pickup handles it
+    const counts = countsOf(player);
+    const decision = applyPickup({ items: counts }, cfg, stack.typeId, stack.amount);
+    if (decision.pass > 0) return;
 
     const itemEntityId = event.item.id;
     const typeId = stack.typeId;
@@ -434,23 +443,12 @@ function onPickup(event) {
           }
         }
         if (store > 0) {
-          const target = chestContainer(player);
-          if (target) {
-            const leftover = insertItems(target, typeId, store);
-            if (leftover > 0) {
-              try {
-                player.getComponent("minecraft:inventory")?.container?.addItem(new ItemStack(typeId, leftover));
-              } catch {
-                /* ignore */
-              }
-            }
+          const container = boxContainer(player);
+          if (container) {
+            const leftover = insertItems(container, typeId, store);
+            if (leftover > 0) storeAdd(player, typeId, leftover);
           } else {
-            // chest not placed: keep the items inside the box until it is put down
-            const saved = readSaved(player);
-            const row = saved.find((x) => x.typeId === typeId);
-            if (row) row.amount += store;
-            else saved.push({ typeId, amount: store });
-            writeSaved(player, saved);
+            storeAdd(player, typeId, store);
           }
         }
       } catch (err) {
@@ -470,9 +468,7 @@ function onPickup(event) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Menu (rules + groups)
-// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------- menus
 
 async function detailMenu(player, title, explanation, current, actionLabel, onAction) {
   const form = new ActionFormData()
@@ -486,40 +482,52 @@ async function detailMenu(player, title, explanation, current, actionLabel, onAc
   return settingsMenu(player);
 }
 
-async function settingsMenu(player) {
+async function viewMenu(player) {
   const cfg = getCfg(player);
-  const container = chestContainer(player);
+  const active = getView(player);
   const form = new ActionFormData()
     .title("Storage Box")
-    .body(`${stackSummary(container)}\n\u00a77Tap an option to see what it does.\u00a7r`)
-    .button("Place chest in front of me")
+    .body(`${boxEntity(player) ? stackSummary(player) : "Storage Box is not placed"}\n\u00a7eActive view: \u00a7f${active === "all" ? "All items" : active}\n\u00a77Pick a group to view - then tap the box to open the 3x9 screen.\u00a7r`);
+  form.button(`All items${active === "all" ? "  \u00a7a(active)" : ""}`);
+  for (const g of cfg.groups) form.button(`${g.name}${active === g.name ? "  \u00a7a(active)" : ""}`);
+  form.button("Settings");
+  form.button("Close");
+  const res = await form.show(player);
+  if (res.canceled) return;
+
+  const settingsIndex = 1 + cfg.groups.length;
+  if (res.selection === settingsIndex + 1) return;
+  if (res.selection === settingsIndex) return settingsMenu(player);
+
+  const view = res.selection === 0 ? "all" : cfg.groups[res.selection - 1]?.name;
+  if (!view) return;
+  if (!boxEntity(player)) {
+    player.sendMessage("\u00a7ePlace the Storage Box first (interact with the item)");
+    return viewMenu(player);
+  }
+  applyView(player, view);
+  player.sendMessage(`\u00a7aView set to \u00a7f${view === "all" ? "All items" : view}\u00a7a - tap the box to open the 3x9 screen`);
+}
+
+async function settingsMenu(player) {
+  const cfg = getCfg(player);
+  const form = new ActionFormData()
+    .title("Storage Box - Settings")
+    .body(`${boxEntity(player) ? stackSummary(player) : "Storage Box is not placed"}\n\u00a77Tap an option to see what it does.\u00a7r`)
     .button(`Collector: ${cfg.collector ? "ON" : "OFF"}`)
     .button(`Delete unmatched: ${cfg.deleteUnmatched ? "ON" : "OFF"}`)
     .button("Ignore held item")
     .button("Max for held item")
     .button(`Groups (${cfg.groups.length})`)
-    .button("Close");
+    .button("Back");
   const res = await form.show(player);
-  if (res.canceled || res.selection === 6) return;
+  if (res.canceled || res.selection === 5) return viewMenu(player);
 
   if (res.selection === 0) {
     return detailMenu(
       player,
-      "Place chest",
-      "Places a real chest block in front of you and consumes the Storage Box item. Left trigger on the chest opens the normal chest screen.\n\nPunch (right trigger) the chest to open this rules menu holding any item. Sneak + mine the chest to pick the Storage Box back up - its items stay inside.",
-      container ? stackSummary(container) : "No chest placed yet",
-      "Place chest",
-      async () => {
-        if (holdingBox(player)) consumeHeldBox(player);
-        summonBox(player, placeLoc(player));
-      },
-    );
-  }
-  if (res.selection === 1) {
-    return detailMenu(
-      player,
       "Collector",
-      "When ON, every item you pick up is handled by the box: items that match one of your groups go into the chest (merged, stacked and sorted), the rest are deleted or left to you depending on Delete unmatched.\n\nWhen OFF, pickups behave like normal Minecraft and the chest just keeps whatever is already inside.",
+      "When ON, items you pick up are handled by the box: items matching one of your groups go into the box (merged, stacked, sorted), the rest follow Delete unmatched. When OFF, pickups behave like normal Minecraft.",
       `${cfg.collector ? "ON" : "OFF"}`,
       cfg.collector ? "Turn collector OFF" : "Turn collector ON",
       async () => {
@@ -528,11 +536,11 @@ async function settingsMenu(player) {
       },
     );
   }
-  if (res.selection === 2) {
+  if (res.selection === 1) {
     return detailMenu(
       player,
       "Delete unmatched",
-      "When ON, any picked-up item that does not belong to one of your groups is deleted on the spot (it never reaches your inventory or the chest).\n\nWhen OFF, items that match no group simply go into your inventory as normal.",
+      "When ON, a picked-up item that does not belong to any group is deleted on the spot. When OFF (default), it goes into your inventory as normal.",
       `${cfg.deleteUnmatched ? "ON" : "OFF"}`,
       cfg.deleteUnmatched ? "Turn delete unmatched OFF" : "Turn delete unmatched ON",
       async () => {
@@ -541,13 +549,13 @@ async function settingsMenu(player) {
       },
     );
   }
-  if (res.selection === 3) {
+  if (res.selection === 2) {
     const held = heldItem(player);
     const heldName = held && held.typeId !== IDS.box ? prettyId(held.typeId) : undefined;
     return detailMenu(
       player,
       "Ignore held item",
-      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - the box will never store them and never delete them.\n\nTo use it: hold the item you want to ignore and punch the chest to open this menu.",
+      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - never stored, never deleted.\n\nHold the item you want to ignore and open this menu (punch the box, or sneak + tap it).",
       cfg.ignore.length ? cfg.ignore.map(prettyId).join(", ") : "nothing ignored",
       heldName ? `Ignore ${heldName}` : "Hold an item first",
       async () => {
@@ -560,13 +568,13 @@ async function settingsMenu(player) {
       },
     );
   }
-  if (res.selection === 4) {
+  if (res.selection === 3) {
     const held = heldItem(player);
     const heldName = held && held.typeId !== IDS.box ? prettyId(held.typeId) : undefined;
     return detailMenu(
       player,
       "Max for held item",
-      "Sets how many of the item in your hand the box is allowed to keep. Once the box holds that many, extra items of the same type you pick up are deleted. Leave it blank to remove the limit.\n\nTo use it: hold the item you want to cap and punch the chest to open this menu.",
+      "Sets how many of the item in your hand the box keeps. Once the box holds that many, extra picked up items of that type are deleted. Blank = no limit.\n\nHold the item you want to cap and open this menu (punch the box, or sneak + tap it).",
       heldName ? `${heldName}: ${cfg.max[held.typeId] ?? "no limit"}` : "hold an item to see its cap",
       heldName ? `Set max for ${heldName}` : "Hold an item first",
       async () => {
@@ -584,55 +592,39 @@ async function settingsMenu(player) {
       },
     );
   }
-  if (res.selection === 5) return groupsMenu(player);
-}
-
-async function groupsMenu(player) {
-  const cfg = getCfg(player);
-  const form = new ActionFormData()
-    .title("Groups")
-    .body(`\u00a7eGroups decide what the box accepts.\u00a7r An item that matches any group goes into the chest.\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})`).join("\n") || "no groups yet"}`)
-    .button("New group")
-    .button("Back");
-  const res = await form.show(player);
-  if (res.canceled || res.selection === 1) return settingsMenu(player);
-  return newGroupMenu(player);
-}
-
-async function newGroupMenu(player) {
-  const cfg = getCfg(player);
-  const modal = new ModalFormData()
-    .title("New group")
-    .textField("Group name", "e.g. Building")
-    .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Mob drops"], 0);
-  const res = await modal.show(player);
-  if (res.canceled) return settingsMenu(player);
-  const values = res.formValues ?? [];
-  const name = String(values[0] ?? "").trim();
-  if (!name) return settingsMenu(player);
-  const preset = ["custom", "all", "wood", "gems", "ores", "food", "mobdrops"][Number(values[1]) ?? 0] ?? "custom";
-  if (!cfg.groups.some((g) => g.name === name)) {
-    cfg.groups.push({ name, preset, items: [] });
-    saveCfg(player, cfg);
-    player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
+  if (res.selection === 4) {
+    const groupsForm = new ActionFormData()
+      .title("Groups")
+      .body(`\u00a7eGroups are both the view filter and what the box collects.\u00a7r\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})`).join("\n") || "no groups yet"}`)
+      .button("New group")
+      .button("Back");
+    const gres = await groupsForm.show(player);
+    if (gres.canceled || gres.selection === 1) return settingsMenu(player);
+    const modal = new ModalFormData()
+      .title("New group")
+      .textField("Group name", "e.g. Building")
+      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Mob drops"], 0);
+    const res2 = await modal.show(player);
+    if (!res2.canceled) {
+      const values = res2.formValues ?? [];
+      const name = String(values[0] ?? "").trim();
+      const preset = ["custom", "all", "wood", "gems", "ores", "food", "mobdrops"][Number(values[1]) ?? 0] ?? "custom";
+      if (name && !cfg.groups.some((g) => g.name === name)) {
+        cfg.groups.push({ name, preset, items: [] });
+        saveCfg(player, cfg);
+        player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
+      }
+    }
+    return settingsMenu(player);
   }
-  return settingsMenu(player);
 }
 
-// ---------------------------------------------------------------------------
-// Wiring
-// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------- wiring
 
 export function initBox() {
-  const openMenu = (player) => {
-    if (!player) return;
-    try {
-      console.log(`[box] ${player.name} opened the box menu`);
-    } catch {
-      /* ignore */
-    }
+  const openViewMenu = (player) => {
     system.run(() => {
-      settingsMenu(player).catch((err) => {
+      viewMenu(player).catch((err) => {
         try {
           console.warn(`[box] menu failed: ${err}`);
         } catch {
@@ -642,56 +634,11 @@ export function initBox() {
     });
   };
 
-  // Does this block belong to any online player's Storage Box chest?
-  const isBoxChest = (block) => {
-    try {
-      const loc = block.location;
-      for (const p of world.getAllPlayers()) {
-        const pos = getPos(p);
-        if (pos && pos.x === loc.x && pos.y === loc.y && pos.z === loc.z) return true;
-      }
-    } catch {
-      /* ignore */
-    }
-    return false;
-  };
-
   world.beforeEvents.playerBreakBlock.subscribe((event) => {
     try {
       const player = event.player;
       if (!player) return;
-      // chest protects itself: the owner breaks it to pick the box back up
-      // (contents stay inside the box, nothing drops)
-      if (isBoxChest(event.block)) {
-        event.cancel = true;
-        const loc = event.block.location;
-        const pos = getPos(player);
-        if (player.isSneaking && pos && pos.x === loc.x && pos.y === loc.y && pos.z === loc.z) {
-          system.run(() => pickUpBox(player));
-        } else if (player.isSneaking) {
-          try {
-            player.sendMessage("\u00a7cThat is someone else's Storage Box");
-          } catch {
-            /* ignore */
-          }
-        }
-        return;
-      }
       if (event.itemStack?.typeId === IDS.box || holdingBox(player)) event.cancel = true;
-    } catch {
-      /* ignore */
-    }
-  });
-
-  // Right trigger (attack / punch) on the chest: opens the rules menu.
-  // Sneak + attack (keep mining) picks the box back up instead.
-  world.afterEvents.playerStartBreakingBlock?.subscribe((event) => {
-    try {
-      const player = event.player;
-      if (!player) return;
-      if (!isBoxChest(event.block)) return;
-      if (player.isSneaking) return;
-      openMenu(player);
     } catch {
       /* ignore */
     }
@@ -705,36 +652,48 @@ export function initBox() {
     }
   });
 
-  // Sneak + interact on the chest: open the rules menu (no sneak = vanilla
-  // chest UI opens normally).
-  world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
+  // Box entity: protected from damage; sneak+tap opens the groups modal,
+  // plain tap opens the vanilla 3x9 container screen.
+  world.beforeEvents.entityHurt.subscribe((event) => {
     try {
+      if (event.hurtEntity?.typeId === ENTITY) event.cancel = true;
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.beforeEvents.playerInteractWithEntity?.subscribe((event) => {
+    try {
+      if (event.target?.typeId !== ENTITY) return;
       const player = event.player;
-      if (!player || !event.isFirstEvent) return;
-      if (!isBoxChest(event.block)) return;
       if (player.isSneaking) {
         event.cancel = true;
-        openMenu(player);
-      } else if (holdingBox(player)) {
-        // holding the box item while tapping the chest: just open the chest,
-        // do not move it around
-        event.cancel = false;
+        openViewMenu(player);
       }
     } catch {
       /* ignore */
     }
   });
 
-  // Storage Box item: left trigger / interact = set the chest down (the item
-  // leaves the hand and becomes the placed chest). Sneak + interact = rules
-  // menu.
-  const trigger = (player, targetBlock) => {
+  // Punch the box: groups modal. Sneak + punch: pick the box back up.
+  world.afterEvents.entityHitEntity.subscribe((event) => {
+    try {
+      const player = event.damagingEntity;
+      if (!player || player.typeId !== "minecraft:player") return;
+      if (event.hitEntity?.typeId !== ENTITY) return;
+      if (player.isSneaking) pickUpBox(player);
+      else openViewMenu(player);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // Storage Box item: interact places the box; sneak + interact opens the
+  // groups modal.
+  const trigger = (player) => {
     if (!player) return;
-    if (targetBlock && isBoxChest(targetBlock)) return;
-    if (player.isSneaking) return openMenu(player);
-    if (!holdingBox(player)) return;
-    if (!consumeHeldBox(player)) return;
-    summonBox(player, placeLoc(player));
+    if (player.isSneaking) return openViewMenu(player);
+    placeFromItem(player);
   };
 
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
@@ -742,7 +701,7 @@ export function initBox() {
       const player = event.player;
       if (!player) return;
       if (event.itemStack?.typeId !== IDS.box && !holdingBox(player)) return;
-      trigger(player, event.block);
+      trigger(player);
     } catch {
       /* ignore */
     }
@@ -752,20 +711,7 @@ export function initBox() {
     try {
       const player = event.source;
       if (!player || event.itemStack?.typeId !== IDS.box) return;
-      trigger(player, undefined);
-    } catch {
-      /* ignore */
-    }
-  });
-
-  world.afterEvents.entityHitBlock.subscribe((event) => {
-    try {
-      const player = event.damagingEntity;
-      if (!player || player.typeId !== "minecraft:player") return;
-      if (!holdingBox(player)) return;
-      const hit = event.hitBlock;
-      if (hit && isBoxChest(hit)) return;
-      trigger(player, undefined);
+      trigger(player);
     } catch {
       /* ignore */
     }
