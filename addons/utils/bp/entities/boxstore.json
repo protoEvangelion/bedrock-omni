@@ -9,14 +9,13 @@
     "component_groups": {},
     "components": {
       "minecraft:type_family": { "family": ["boxstore"] },
-      "minecraft:health": { "value": 40, "max": 40 },
+      "minecraft:health": { "value": 20, "max": 20 },
       "minecraft:collision_box": { "width": 0.9, "height": 0.9 },
       "minecraft:physics": { "has_gravity": true, "has_collision": true },
       "minecraft:pushable": { "is_pushable": false, "is_pushable_by_piston": false },
+      "minecraft:inventory": { "container_type": "container", "inventory_size": 27, "private": false },
       "minecraft:nameable": {},
-      "minecraft:persistent": {},
-      "minecraft:knockback_resistance": { "value": 1.0 },
-      "minecraft:inventory": { "container_type": "container", "inventory_size": 54, "private": false }
+      "minecraft:persistent": {}
     },
     "events": {}
   }
