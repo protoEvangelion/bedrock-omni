@@ -2,12 +2,12 @@ import { EntityDamageCause, EquipmentSlot, system, world } from "@minecraft/serv
 import { CONFIG, IDS } from "./config.js";
 
 // ---------------------------------------------------------------------------
-// Aether Machine Gun
+// Aether Rifle (was machine gun)
 //
-// Hitscan, server side: each round raycasts along the player's view, damages
-// what it finds (attributed to the shooter, so drops and kill credit are
-// normal), and pushes the target. One trigger pull fires a short burst, which
-// is what makes it feel automatic - the API has no "is use held" state.
+// Hitscan, server side: one shot per trigger pull raycasts along the player's
+// view, damages what it finds (attributed to the shooter, so drops and kill
+// credit are normal), and pushes the target. Because it is a hitscan, a visible
+// tracer particle line is drawn from the muzzle to the impact point.
 // ---------------------------------------------------------------------------
 
 const bursts = new Map(); // playerId -> rounds still to fire
@@ -72,6 +72,7 @@ function fireRound(player) {
 
   let hitEntity;
   let hitPoint;
+  let endPoint;
   try {
     const hits = player.getEntitiesFromViewDirection({ maxDistance: gun.range });
     for (const hit of hits) {
@@ -80,6 +81,7 @@ function fireRound(player) {
       if (entity.typeId === "minecraft:item" || entity.typeId === "minecraft:xp_orb") continue;
       hitEntity = entity;
       hitPoint = hit.hitLocation ?? entity.location;
+      endPoint = hitPoint;
       break;
     }
   } catch {
@@ -115,6 +117,11 @@ function fireRound(player) {
     try {
       const blockHit = player.getBlockFromViewDirection({ maxDistance: gun.range });
       if (blockHit?.block) {
+        endPoint = {
+          x: blockHit.block.x + 0.5,
+          y: blockHit.block.y + 0.55,
+          z: blockHit.block.z + 0.5,
+        };
         player.dimension.spawnParticle("minecraft:basic_crit_particle", {
           x: blockHit.block.x + 0.5,
           y: blockHit.block.y + 1.05,
@@ -124,6 +131,31 @@ function fireRound(player) {
     } catch {
       /* ignore */
     }
+  }
+
+  // Visible tracer: a quick line of particles from the muzzle to the impact.
+  try {
+    const start = player.getHeadLocation();
+    const view = player.getViewDirection();
+    const sx = start.x + view.x * 0.7;
+    const sy = start.y + view.y * 0.7 - 0.1;
+    const sz = start.z + view.z * 0.7;
+    const end = endPoint ?? {
+      x: sx + view.x * gun.range,
+      y: sy + view.y * gun.range,
+      z: sz + view.z * gun.range,
+    };
+    const steps = 16;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      player.dimension.spawnParticle("minecraft:critical_hit_emitter", {
+        x: sx + (end.x - sx) * t,
+        y: sy + (end.y - sy) * t,
+        z: sz + (end.z - sz) * t,
+      });
+    }
+  } catch {
+    /* ignore */
   }
 
   wear(player);
