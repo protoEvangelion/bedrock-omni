@@ -251,66 +251,137 @@ function onPickup(event) {
 // Menu (rules + groups)
 // ---------------------------------------------------------------------------
 
+// A detail page: shows the explanation of the selected option, the current
+// state, and one big action button plus Back. There is no hover/focus event in
+// server-ui, so "selected" = tap the option to open its own page.
+async function detailMenu(player, title, explanation, current, actionLabel, onAction) {
+  const form = new ActionFormData()
+    .title(title)
+    .body(`${explanation}${current ? `\n\n\u00a7eCurrent: \u00a7f${current}` : ""}`)
+    .button(actionLabel)
+    .button("Back");
+  const res = await form.show(player);
+  if (res.canceled || res.selection === 1) return settingsMenu(player);
+  if (res.selection === 0) await onAction();
+  return settingsMenu(player);
+}
+
 async function settingsMenu(player) {
   const cfg = getCfg(player);
   const container = boxContainer(player);
   const form = new ActionFormData()
     .title("Storage Box")
-    .body(`${stackSummary(container)}\nCollector: ${cfg.collector ? "ON" : "OFF"} | Delete unmatched: ${cfg.deleteUnmatched ? "ON" : "OFF"}\nGroups: ${cfg.groups.map((g) => g.name).join(", ") || "none"}`)
+    .body(`${stackSummary(container)}\n\u00a77Tap an option to see what it does.\u00a7r`)
     .button("Summon chest in front of me")
     .button(`Collector: ${cfg.collector ? "ON" : "OFF"}`)
     .button(`Delete unmatched: ${cfg.deleteUnmatched ? "ON" : "OFF"}`)
     .button("Ignore held item")
-    .button("Set max for held item")
-    .button("New group")
+    .button("Max for held item")
+    .button(`Groups (${cfg.groups.length})`)
     .button("Close");
   const res = await form.show(player);
   if (res.canceled || res.selection === 6) return;
 
   if (res.selection === 0) {
-    const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block;
-    const loc = hit
-      ? { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 }
-      : { x: player.location.x, y: player.location.y, z: player.location.z };
-    summonBox(player, loc);
-    player.sendMessage("\u00a7aChest summoned - tap it to open the real inventory UI");
-    return settingsMenu(player);
+    return detailMenu(
+      player,
+      "Summon chest",
+      "Places the storage chest in the block you are looking at (or at your feet). The chest is the real storage - tap it in the world to open the vanilla inventory screen and take items out.",
+      container ? stackSummary(container) : "No chest summoned yet",
+      "Summon chest",
+      async () => {
+        const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block;
+        const b = hit?.block?.location;
+        const loc = b
+          ? { x: b.x + 0.5, y: b.y + 1, z: b.z + 0.5 }
+          : { x: player.location.x, y: player.location.y, z: player.location.z };
+        summonBox(player, loc);
+        player.sendMessage("\u00a7aChest summoned - tap it to open the real inventory UI");
+      },
+    );
   }
   if (res.selection === 1) {
-    cfg.collector = !cfg.collector;
-    saveCfg(player, cfg);
-    return settingsMenu(player);
+    return detailMenu(
+      player,
+      "Collector",
+      "When ON, every item you pick up is handled by the box: items that match one of your groups go into the chest (merged, stacked and sorted), the rest are deleted or left to you depending on Delete unmatched.\n\nWhen OFF, pickups behave like normal Minecraft and the chest just keeps whatever is already inside.",
+      `${cfg.collector ? "ON" : "OFF"}`,
+      cfg.collector ? "Turn collector OFF" : "Turn collector ON",
+      async () => {
+        cfg.collector = !cfg.collector;
+        saveCfg(player, cfg);
+      },
+    );
   }
   if (res.selection === 2) {
-    cfg.deleteUnmatched = !cfg.deleteUnmatched;
-    saveCfg(player, cfg);
-    return settingsMenu(player);
+    return detailMenu(
+      player,
+      "Delete unmatched",
+      "When ON, any picked-up item that does not belong to one of your groups is deleted on the spot (it never reaches your inventory or the chest).\n\nWhen OFF, items that match no group simply go into your inventory as normal.",
+      `${cfg.deleteUnmatched ? "ON" : "OFF"}`,
+      cfg.deleteUnmatched ? "Turn delete unmatched OFF" : "Turn delete unmatched ON",
+      async () => {
+        cfg.deleteUnmatched = !cfg.deleteUnmatched;
+        saveCfg(player, cfg);
+      },
+    );
   }
   if (res.selection === 3) {
     const held = heldItem(player);
-    if (held && held.typeId !== IDS.box && !cfg.ignore.includes(held.typeId)) {
-      cfg.ignore.push(held.typeId);
-      saveCfg(player, cfg);
-      player.sendMessage(`\u00a7bIgnoring \u00a7f${prettyId(held.typeId)}\u00a7b (it stays in your inventory)`);
-    }
-    return settingsMenu(player);
+    const heldName = held && held.typeId !== IDS.box ? prettyId(held.typeId) : undefined;
+    return detailMenu(
+      player,
+      "Ignore held item",
+      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - the box will never store them and never delete them.\n\nHold the item you want to ignore, then tap the button below.",
+      cfg.ignore.length ? cfg.ignore.map(prettyId).join(", ") : "nothing ignored",
+      heldName ? `Ignore ${heldName}` : "Hold an item first",
+      async () => {
+        if (!heldName) return;
+        if (!cfg.ignore.includes(held.typeId)) {
+          cfg.ignore.push(held.typeId);
+          saveCfg(player, cfg);
+          player.sendMessage(`\u00a7bIgnoring \u00a7f${heldName}\u00a7b (it stays in your inventory)`);
+        }
+      },
+    );
   }
   if (res.selection === 4) {
     const held = heldItem(player);
-    if (!held || held.typeId === IDS.box) return settingsMenu(player);
-    const modal = new ModalFormData()
-      .title(`Max: ${prettyId(held.typeId)}`)
-      .textField("Max kept in the box (blank = no limit)", `e.g. 256`, String(cfg.max[held.typeId] ?? ""))
-    const mres = await modal.show(player);
-    if (!mres.canceled) {
-      const raw = String((mres.formValues ?? [""])[0] ?? "").trim();
-      if (raw === "") delete cfg.max[held.typeId];
-      else if (/^\d+$/.test(raw)) cfg.max[held.typeId] = Number(raw);
-      saveCfg(player, cfg);
-    }
-    return settingsMenu(player);
+    const heldName = held && held.typeId !== IDS.box ? prettyId(held.typeId) : undefined;
+    return detailMenu(
+      player,
+      "Max for held item",
+      "Sets how many of the item in your hand the box is allowed to keep. Once the chest holds that many, extra items of the same type you pick up are deleted. Leave it blank to remove the limit.\n\nHold the item you want to cap, then tap the button below.",
+      heldName ? `${heldName}: ${cfg.max[held.typeId] ?? "no limit"}` : "hold an item to see its cap",
+      heldName ? `Set max for ${heldName}` : "Hold an item first",
+      async () => {
+        if (!heldName) return;
+        const modal = new ModalFormData()
+          .title(`Max: ${heldName}`)
+          .textField("Max kept in the box (blank = no limit)", "e.g. 256", String(cfg.max[held.typeId] ?? ""));
+        const mres = await modal.show(player);
+        if (!mres.canceled) {
+          const raw = String((mres.formValues ?? [""])[0] ?? "").trim();
+          if (raw === "") delete cfg.max[held.typeId];
+          else if (/^\d+$/.test(raw)) cfg.max[held.typeId] = Number(raw);
+          saveCfg(player, cfg);
+        }
+      },
+    );
   }
-  if (res.selection === 5) return newGroupMenu(player);
+  if (res.selection === 5) return groupsMenu(player);
+}
+
+async function groupsMenu(player) {
+  const cfg = getCfg(player);
+  const form = new ActionFormData()
+    .title("Groups")
+    .body(`\u00a7eGroups decide what the box accepts.\u00a7r An item that matches any group goes into the chest.\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})`).join("\n") || "no groups yet"}`)
+    .button("New group")
+    .button("Back");
+  const res = await form.show(player);
+  if (res.canceled || res.selection === 1) return settingsMenu(player);
+  return newGroupMenu(player);
 }
 
 async function newGroupMenu(player) {
@@ -363,10 +434,8 @@ export function initBox() {
     } catch {
       /* ignore */
     }
-    const hit = player.getBlockFromViewDirection({ maxDistance: 6 });
-    const loc = hit
-      ? { x: hit.block.x + 0.5, y: hit.block.y + 1, z: hit.block.z + 0.5 }
-      : undefined;
+    const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block?.location;
+    const loc = hit ? { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 } : undefined;
     summonBox(player, loc);
     system.run(() => {
       settingsMenu(player).catch((err) => {
