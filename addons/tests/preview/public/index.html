@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AAA Utils - Addon UI Preview Harness</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #121417; color: #e6e6e6; }
+  header { padding: 10px 16px; background: #1b1f24; border-bottom: 1px solid #2c323a; display: flex; gap: 16px; align-items: baseline; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header span { color: #7f8a96; font-size: 12px; }
+  main { display: grid; grid-template-columns: 420px 1fr; gap: 16px; padding: 16px; align-items: start; }
+  section { background: #1b1f24; border: 1px solid #2c323a; border-radius: 8px; padding: 12px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8d99a6; margin: 0 0 10px; }
+  .hint { color: #7f8a96; font-size: 12px; margin: 0 0 10px; }
+  .form { background: #2b2f36; border: 2px solid #4a5160; border-radius: 6px; padding: 14px; min-height: 120px; }
+  .form .ftitle { font-weight: 700; font-size: 16px; text-align: center; margin-bottom: 8px; }
+  .form .fbody { white-space: pre-wrap; font-size: 13px; color: #d5dbe3; margin-bottom: 10px; }
+  .fbtn { display: flex; align-items: center; gap: 8px; width: 100%; margin: 5px 0; padding: 9px 10px; background: #3a4049; border: 1px solid #566070; color: #f0f0f0; border-radius: 3px; cursor: pointer; font-size: 14px; text-align: left; }
+  .fbtn:hover { background: #4a5360; }
+  .frow { display: flex; gap: 6px; margin: 5px 0; }
+  .frow .fbtn { margin: 0; flex: 1; justify-content: center; text-align: center; }
+  .field { margin: 6px 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+  .field input, .field select { background: #20252b; color: #eee; border: 1px solid #4a5160; padding: 6px; border-radius: 3px; }
+  .empty { color: #6f7a86; font-size: 13px; padding: 18px 4px; text-align: center; }
+  .evbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .evbtns button { background: #263140; border: 1px solid #3b4c63; color: #d7e4f2; border-radius: 4px; padding: 6px 9px; font-size: 12px; cursor: pointer; }
+  .evbtns button:hover { background: #33455c; }
+  .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; font-size: 12px; }
+  .row input, .row select { background: #20252b; color: #eee; border: 1px solid #4a5160; padding: 4px 6px; border-radius: 3px; }
+  pre { margin: 0; font-size: 12px; line-height: 1.45; max-height: 70vh; overflow: auto; background: #14181c; border-radius: 4px; padding: 10px; }
+  .muted { color: #6f7a86; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AAA Utils - Addon UI Preview</h1>
+  <span>real addon scripts (box.js, backpack.js) + mock Bedrock runtime, driven from the browser</span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Form (UI under test)</h2>
+      <div id="form" class="form"><div class="empty">No form open. Trigger an event below.</div></div>
+    </section>
+    <section style="margin-top: 14px">
+      <h2>World events (component drivers)</h2>
+      <p class="hint">These fire the same events the Xbox client would send to the addon scripts.</p>
+      <div class="evbtns">
+        <button onclick="ev({type:'punch_box'})">Punch box (menu)</button>
+        <button onclick="ev({type:'sneak_tap_box'})">Sneak+tap box (menu)</button>
+        <button onclick="ev({type:'open_backpack'})">Open backpack (wear + sneak+interact)</button>
+        <button onclick="ev({type:'remove_backpack'})">Remove backpack</button>
+        <button onclick="ev({type:'place_box_item'})">Use Storage Box item (place)</button>
+        <button onclick="ev({type:'reset'})">Reset scenario</button>
+      </div>
+      <div class="row">
+        <span>Pickup:</span>
+        <select id="pickItem">
+          <option value="minecraft:oak_log">minecraft:oak_log</option>
+          <option value="minecraft:diamond">minecraft:diamond</option>
+          <option value="minecraft:magma_block">minecraft:magma_block</option>
+          <option value="minecraft:red_carpet">minecraft:red_carpet</option>
+          <option value="minecraft:poppy">minecraft:poppy</option>
+        </select>
+        <input id="pickAmt" type="number" value="1" min="1" style="width:64px">
+        <button onclick="ev({type:'pickup', typeId:document.getElementById('pickItem').value, amount:Number(document.getElementById('pickAmt').value)})">Drop / pick up</button>
+      </div>
+      <div class="row">
+        <span>Scriptevent:</span>
+        <input id="seId" value="utils:boxinfo" style="width:170px">
+        <input id="seMsg" placeholder="message" style="width:110px">
+        <button onclick="ev({type:'scriptevent', id:document.getElementById('seId').value, message:document.getElementById('seMsg').value})">Fire</button>
+      </div>
+    </section>
+  </div>
+  <section>
+    <h2>Server-side state snapshot</h2>
+    <pre id="state">{}</pre>
+  </section>
+</main>
+<script>
+let renderedFormId = null;
+let lastState = null;
+
+async function post(body) {
+  const r = await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  render(j.state);
+}
+
+function ev(body) { return post(body); }
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function render(state) {
+  lastState = state;
+  document.getElementById("state").textContent = JSON.stringify(state.snapshot, null, 2);
+  const form = state.form;
+  const host = document.getElementById("form");
+  if (!form) {
+    renderedFormId = null;
+    host.innerHTML = '<div class="empty">No form open. Trigger an event on the left.</div>';
+    return;
+  }
+  if (form.id === renderedFormId) return;
+  renderedFormId = form.id;
+  if (form.kind === "action") renderAction(host, form);
+  else if (form.kind === "modal") renderModal(host, form);
+  else if (form.kind === "custom") renderCustom(host, form);
+}
+
+function renderAction(host, form) {
+  let html = `<div class="ftitle">${esc(form.title)}</div>`;
+  if (form.body) html += `<div class="fbody">${esc(form.body)}</div>`;
+  form.buttons.forEach((b, i) => {
+    const icon = b.iconPath ? `<img src="/rp/${esc(b.iconPath.replace(/^\/?/, ""))}" width="20" height="20" onerror="this.style.display='none'">` : "";
+    html += `<button class="fbtn" onclick='ev({type:"form_action", index:${i}})'>${icon}<span>${esc(b.text)}</span></button>`;
+  });
+  html += `<button class="fbtn" style="margin-top:10px;background:#33383f" onclick='ev({type:"form_cancel"})'>Cancel</button>`;
+  host.innerHTML = html;
+}
+
+function renderModal(host, form) {
+  let html = `<div class="ftitle">${esc(form.title)}</div>`;
+  form.fields.forEach((f, i) => {
+    if (f.type === "textField") {
+      html += `<label class="field">${esc(f.label)}<input id="mf_${i}" placeholder="${esc(f.placeholder ?? "")}" value="${esc(f.defaultValue ?? "")}"></label>`;
+    } else if (f.type === "dropdown") {
+      html += `<label class="field">${esc(f.label)}<select id="mf_${i}">`;
+      f.options.forEach((o, j) => {
+        html += `<option value="${j}" ${j === (f.defaultValueIndex ?? 0) ? "selected" : ""}>${esc(o)}</option>`;
+      });
+      html += `</select></label>`;
+    } else if (f.type === "toggle") {
+      html += `<label class="field"><span>${esc(f.label)}</span><input id="mf_${i}" type="checkbox" ${f.defaultValue ? "checked" : ""}></label>`;
+    } else if (f.type === "slider") {
+      html += `<label class="field">${esc(f.label)}<input id="mf_${i}" type="number" min="${f.min}" max="${f.max}" value="${f.defaultValue ?? f.min}"></label>`;
+    } else {
+      html += `<div class="fbody">${esc(f.text ?? "")}</div>`;
+    }
+  });
+  html += `<button class="fbtn" onclick="submitModal(${form.fields.length})">Submit</button>`;
+  html += `<button class="fbtn" style="background:#33383f" onclick='ev({type:"form_cancel"})'>Cancel</button>`;
+  host.innerHTML = html;
+}
+
+function submitModal(n) {
+  const values = [];
+  for (let i = 0; i < n; i++) {
+    const el = document.getElementById("mf_" + i);
+    if (!el) { values.push(undefined); continue; }
+    if (el.type === "checkbox") values.push(el.checked);
+    else if (el.tagName === "SELECT") values.push(Number(el.value));
+    else if (el.type === "number") values.push(Number(el.value));
+    else values.push(el.value);
+  }
+  ev({ type: "form_modal", values });
+}
+
+function renderCustom(host, form) {
+  let html = `<div class="ftitle">${esc(form.title)}</div>`;
+  let rowIndex = 0;
+  form.components.forEach((c) => {
+    if (c.type === "label" || c.type === "header") {
+      html += `<div class="fbody">${esc(c.text)}</div>`;
+    } else if (c.type === "divider") {
+      html += `<hr style="border-color:#4a5160">`;
+    } else if (c.type === "row") {
+      const ri = rowIndex++;
+      html += `<div class="frow">`;
+      c.buttons.forEach((b, ci) => {
+        const img = b.image?.imageSrc
+          ? `<img src="/rp/${esc(b.image.imageSrc.replace(/^\/?/, ""))}" width="18" height="18" onerror="this.style.display='none'">`
+          : "";
+        html += `<button class="fbtn" onclick='ev({type:"form_custom_click", row:${ri}, col:${ci}})'>${img}<span>${esc(b.label)}</span></button>`;
+      });
+      html += `</div>`;
+    } else if (c.type === "dropdown") {
+      html += `<label class="field">${esc(c.label)}<select>${(c.options || []).map((o) => `<option>${esc(o)}</option>`).join("")}</select></label>`;
+    } else {
+      html += `<div class="fbody muted">[${esc(c.type)}] ${esc(c.label ?? "")}</div>`;
+    }
+  });
+  if (form.closeButton) html += `<button class="fbtn" style="background:#33383f" onclick='ev({type:"form_cancel"})'>Close</button>`;
+  host.innerHTML = html;
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/state");
+    render(await r.json());
+  } catch (e) { /* server restarting */ }
+}
+setInterval(poll, 350);
+poll();
+</script>
+</body>
+</html>
