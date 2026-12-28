@@ -102,6 +102,25 @@ function summonBox(player, loc) {
   }
 }
 
+// Where to drop the chest: the block you look at, but never inside your own
+// body (invisible in first person) - if you look at your own block or the sky,
+// put it 2 blocks in front of you instead.
+function placeLoc(player) {
+  const dir = player.getViewDirection();
+  const h = Math.hypot(dir.x, dir.z) || 1;
+  const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block?.location;
+  if (hit) {
+    const dx = hit.x + 0.5 - player.location.x;
+    const dz = hit.z + 0.5 - player.location.z;
+    if (dx * dx + dz * dz > 1.6 * 1.6) return { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 };
+  }
+  return {
+    x: player.location.x + (dir.x / h) * 2,
+    y: player.location.y,
+    z: player.location.z + (dir.z / h) * 2,
+  };
+}
+
 function maxFor(typeId) {
   try {
     return new ItemStack(typeId, 1).maxAmount || 64;
@@ -298,12 +317,7 @@ async function settingsMenu(player) {
       container ? stackSummary(container) : "No chest summoned yet",
       "Summon chest",
       async () => {
-        const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block;
-        const b = hit?.block?.location;
-        const loc = b
-          ? { x: b.x + 0.5, y: b.y + 1, z: b.z + 0.5 }
-          : { x: player.location.x, y: player.location.y, z: player.location.z };
-        summonBox(player, loc);
+        summonBox(player, placeLoc(player));
         player.sendMessage("\u00a7aChest summoned - tap it to open the real inventory UI");
       },
     );
@@ -486,9 +500,7 @@ export function initBox() {
 
   const trigger = (player) => {
     if (!player) return;
-    const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block?.location;
-    const loc = hit ? { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 } : undefined;
-    summonBox(player, loc);
+    summonBox(player, placeLoc(player));
     openMenu(player);
   };
 
