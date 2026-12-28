@@ -286,7 +286,7 @@ async function settingsMenu(player) {
     return detailMenu(
       player,
       "Summon chest",
-      "Places the storage chest in the block you are looking at (or at your feet). The chest is the real storage - tap it in the world to open the vanilla inventory screen and take items out.",
+      "Places the storage chest in the block you are looking at (or at your feet). The chest is the real storage - tap it in the world to open the vanilla inventory screen and take items out.\n\nPunch the chest (or sneak-tap it) to bring this rules menu back up, holding whatever item you want to edit.",
       container ? stackSummary(container) : "No chest summoned yet",
       "Summon chest",
       async () => {
@@ -332,7 +332,7 @@ async function settingsMenu(player) {
     return detailMenu(
       player,
       "Ignore held item",
-      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - the box will never store them and never delete them.\n\nHold the item you want to ignore, then tap the button below.",
+      "Adds the item in your hand to the ignore list. Ignored items always go straight into your inventory untouched - the box will never store them and never delete them.\n\nTo use it: hold the item you want to ignore and open this menu by punching the chest (or sneak-tapping it).",
       cfg.ignore.length ? cfg.ignore.map(prettyId).join(", ") : "nothing ignored",
       heldName ? `Ignore ${heldName}` : "Hold an item first",
       async () => {
@@ -351,7 +351,7 @@ async function settingsMenu(player) {
     return detailMenu(
       player,
       "Max for held item",
-      "Sets how many of the item in your hand the box is allowed to keep. Once the chest holds that many, extra items of the same type you pick up are deleted. Leave it blank to remove the limit.\n\nHold the item you want to cap, then tap the button below.",
+      "Sets how many of the item in your hand the box is allowed to keep. Once the chest holds that many, extra items of the same type you pick up are deleted. Leave it blank to remove the limit.\n\nTo use it: hold the item you want to cap and open this menu by punching the chest (or sneak-tapping it).",
       heldName ? `${heldName}: ${cfg.max[held.typeId] ?? "no limit"}` : "hold an item to see its cap",
       heldName ? `Set max for ${heldName}` : "Hold an item first",
       async () => {
@@ -427,16 +427,12 @@ export function initBox() {
     }
   });
 
-  const trigger = (player) => {
-    if (!player) return;
+  const openMenu = (player) => {
     try {
       console.log(`[box] ${player.name} opened the box menu`);
     } catch {
       /* ignore */
     }
-    const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block?.location;
-    const loc = hit ? { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 } : undefined;
-    summonBox(player, loc);
     system.run(() => {
       settingsMenu(player).catch((err) => {
         try {
@@ -446,6 +442,46 @@ export function initBox() {
         }
       });
     });
+  };
+
+  // Chest as the menu button: punch the chest or sneak-tap it with ANY item in
+  // hand, so the item you hold is the item the menu edits (ignore / max).
+  world.beforeEvents.entityHurt.subscribe((event) => {
+    try {
+      if (event.hurtEntity?.typeId === "utils:boxstore") event.cancel = true;
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.afterEvents.entityHitEntity.subscribe((event) => {
+    try {
+      const player = event.damagingEntity;
+      if (!player || player.typeId !== "minecraft:player") return;
+      if (event.hitEntity?.typeId !== "utils:boxstore") return;
+      openMenu(player);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.beforeEvents.playerInteractWithEntity?.subscribe((event) => {
+    try {
+      if (!event.player?.isSneaking) return;
+      if (event.target?.typeId !== "utils:boxstore") return;
+      event.cancel = true;
+      openMenu(event.player);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  const trigger = (player) => {
+    if (!player) return;
+    const hit = player.getBlockFromViewDirection({ maxDistance: 6 })?.block?.location;
+    const loc = hit ? { x: hit.x + 0.5, y: hit.y + 1, z: hit.z + 0.5 } : undefined;
+    summonBox(player, loc);
+    openMenu(player);
   };
 
   world.afterEvents.entityHitBlock.subscribe((event) => {

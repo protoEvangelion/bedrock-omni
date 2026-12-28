@@ -270,6 +270,7 @@ export const world = {
       subscribe: (cb) => (handlers("before:playerBreakBlock").push(cb), cb),
       unsubscribe() {},
     },
+    playerInteractWithEntity: { subscribe: (cb) => (handlers("before:playerInteractWithEntity").push(cb), cb), unsubscribe() {} },
     entityItemPickup: {
       subscribe: (cb) => (handlers("before:entityItemPickup").push(cb), cb),
       unsubscribe() {},
