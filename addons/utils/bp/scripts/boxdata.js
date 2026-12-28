@@ -1,7 +1,7 @@
 // Pure storage + rule logic for the Storage Box. No Minecraft imports so it can
 // be unit tested in Node (tests/run.mjs).
 
-export const PRESET_NAMES = ["all", "wood", "gems", "ores", "food", "mobdrops"];
+export const PRESET_NAMES = ["all", "wood", "gems", "ores", "food", "mobdrops", "build", "tools"];
 
 const PRESET_LABELS = {
   all: "All items",
@@ -10,6 +10,8 @@ const PRESET_LABELS = {
   ores: "Ores",
   food: "Food",
   mobdrops: "Mob drops",
+  build: "Build / Redstone",
+  tools: "Tools",
 };
 
 const PRESETS = {
@@ -25,6 +27,10 @@ const PRESETS = {
     /(apple|bread|carrot|potato|beetroot|wheat|melon|pumpkin|cake|cookie|beef|pork|chicken|mutton|cod|salmon|stew|pie|berry|honey|egg|milk|kelp|dried_kelp)/.test(id),
   mobdrops: (id) =>
     /(bone|feather|leather|string|gunpowder|ender_pearl|blaze_rod|spider_eye|slime_ball|ghast_tear|magma_cream|rotten_flesh|wool|rabbit_hide|phantom_membrane|ink_sac|glow_ink_sac)/.test(id),
+  build: (id) =>
+    /(piston|observer|dispenser|dropper|hopper|redstone|repeater|comparator|lever|daylight_detector|note_block|^minecraft:tnt$|tripwire|slime_block|honey_block|scaffolding|ladder|_rail$|iron_bars|^minecraft:chain$|lightning_rod|target$)/.test(id),
+  tools: (id) =>
+    /(pickaxe|_axe$|_shovel$|_hoe$|_sword$|shears|flint_and_steel|^minecraft:bow$|crossbow|fishing_rod|trident|spyglass|^minecraft:brush$|shield|bucket|compass|^minecraft:clock$|^minecraft:lead$|name_tag|^minecraft:mace$)/.test(id),
 };
 
 export const presetLabel = (preset) => PRESET_LABELS[preset] ?? preset;
@@ -45,6 +51,8 @@ export const defaultConfig = () => ({
     { name: "Ores", preset: "ores", items: [] },
     { name: "Food", preset: "food", items: [] },
     { name: "Mob drops", preset: "mobdrops", items: [] },
+    { name: "Build", preset: "build", items: [] },
+    { name: "Tools", preset: "tools", items: [] },
   ],
 });
 

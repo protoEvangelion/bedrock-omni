@@ -1,5 +1,5 @@
 import { EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
-import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
+import { ActionFormData, CustomForm, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { applyPickup, defaultConfig, inGroup, presetLabel, prettyId } from "./boxdata.js";
 
@@ -45,7 +45,13 @@ function getCfg(player) {
     const raw = player.getDynamicProperty(cfgProp);
     if (typeof raw === "string") {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.groups)) return parsed;
+      if (parsed && Array.isArray(parsed.groups)) {
+        // migrate: make sure every default group exists (new presets arrive here)
+        for (const g of defaultConfig().groups) {
+          if (!parsed.groups.some((x) => x.name === g.name || x.preset === g.preset)) parsed.groups.push(g);
+        }
+        return parsed;
+      }
     }
   } catch {
     /* fall through */
@@ -495,28 +501,79 @@ async function detailMenu(player, title, explanation, current, actionLabel, onAc
 async function viewMenu(player) {
   const cfg = getCfg(player);
   const active = getView(player);
-  const form = new ActionFormData()
-    .title("Storage Box")
-    .body(`${boxEntity(player) ? stackSummary(player) : "Storage Box is not placed"}\n\u00a7eActive view: \u00a7f${active === "all" ? "All items" : active}\n\u00a77Pick a group to view - then tap the box to open the 3x9 screen.\u00a7r`);
-  form.button(`All items${active === "all" ? "  \u00a7a(active)" : ""}`);
-  for (const g of cfg.groups) form.button(`${g.name}${active === g.name ? "  \u00a7a(active)" : ""}`);
-  form.button("Settings");
-  form.button("Close");
-  const res = await form.show(player);
-  if (res.canceled) return;
+  const entries = [
+    { label: "All items", view: "all" },
+    ...cfg.groups.map((g) => ({ label: g.name, view: g.name })),
+  ];
+  let chosen;
+  const summary = `${boxEntity(player) ? stackSummary(player) : "Storage Box is not placed"}\n\u00a7eActive view: \u00a7f${active === "all" ? "All items" : active}`;
 
-  const settingsIndex = 1 + cfg.groups.length;
-  if (res.selection === settingsIndex + 1) return;
-  if (res.selection === settingsIndex) return settingsMenu(player);
+  // Data-driven CustomForm lets several buttons sit in one row (grid).
+  try {
+    const form = new CustomForm(player, "Storage Box");
+    form.label(summary);
+    for (let i = 0; i < entries.length; i += 4) {
+      const row = entries.slice(i, i + 4).map((e) => ({
+        label: e.view === active ? `\u00a7a${e.label}` : e.label,
+        onClick: () => {
+          chosen = e.view;
+          try {
+            form.close();
+          } catch {
+            /* ignore */
+          }
+        },
+      }));
+      form.multiButtonRow(row);
+    }
+    form.multiButtonRow([
+      {
+        label: "Settings",
+        onClick: () => {
+          chosen = "@settings";
+          try {
+            form.close();
+          } catch {
+            /* ignore */
+          }
+        },
+      },
+      {
+        label: "Close",
+        onClick: () => {
+          try {
+            form.close();
+          } catch {
+            /* ignore */
+          }
+        },
+      },
+    ]);
+    await form.show();
+  } catch (err) {
+    // Fallback: single-column ActionFormData list
+    log(`custom form unavailable, falling back (${err})`);
+    const form = new ActionFormData().title("Storage Box").body(summary);
+    form.button(`All items${active === "all" ? "  \u00a7a(active)" : ""}`);
+    for (const g of cfg.groups) form.button(`${g.name}${active === g.name ? "  \u00a7a(active)" : ""}`);
+    form.button("Settings");
+    form.button("Close");
+    const res = await form.show(player);
+    if (res.canceled) return;
+    const settingsIndex = 1 + cfg.groups.length;
+    if (res.selection === settingsIndex + 1) return;
+    if (res.selection === settingsIndex) return settingsMenu(player);
+    chosen = res.selection === 0 ? "all" : cfg.groups[res.selection - 1]?.name;
+  }
 
-  const view = res.selection === 0 ? "all" : cfg.groups[res.selection - 1]?.name;
-  if (!view) return;
+  if (!chosen) return;
+  if (chosen === "@settings") return settingsMenu(player);
   if (!boxEntity(player)) {
     player.sendMessage("\u00a7ePlace the Storage Box first (interact with the item)");
     return viewMenu(player);
   }
-  applyView(player, view);
-  player.sendMessage(`\u00a7aView set to \u00a7f${view === "all" ? "All items" : view}\u00a7a - tap the box to open the 3x9 screen`);
+  applyView(player, chosen);
+  player.sendMessage(`\u00a7aView set to \u00a7f${viewLabel(chosen)}\u00a7a - tap the box to open the 3x9 screen`);
 }
 
 async function settingsMenu(player) {
@@ -613,12 +670,12 @@ async function settingsMenu(player) {
     const modal = new ModalFormData()
       .title("New group")
       .textField("Group name", "e.g. Building")
-      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Mob drops"], 0);
+      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Mob drops", "Build / Redstone", "Tools"], 0);
     const res2 = await modal.show(player);
     if (!res2.canceled) {
       const values = res2.formValues ?? [];
       const name = String(values[0] ?? "").trim();
-      const preset = ["custom", "all", "wood", "gems", "ores", "food", "mobdrops"][Number(values[1]) ?? 0] ?? "custom";
+      const preset = ["custom", "all", "wood", "gems", "ores", "food", "mobdrops", "build", "tools"][Number(values[1]) ?? 0] ?? "custom";
       if (name && !cfg.groups.some((g) => g.name === name)) {
         cfg.groups.push({ name, preset, items: [] });
         saveCfg(player, cfg);

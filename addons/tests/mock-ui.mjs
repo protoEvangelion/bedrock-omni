@@ -22,3 +22,21 @@ export class MessageFormData {
   button2() { return this; }
   async show() { return { canceled: true, selection: undefined }; }
 }
+
+export class CustomForm {
+  constructor() {}
+  header() { return this; }
+  label() { return this; }
+  divider() { return this; }
+  spacer() { return this; }
+  button() { return this; }
+  multiButtonRow() { return this; }
+  dropdown() { return this; }
+  toggle() { return this; }
+  textField() { return this; }
+  closeButton() { return this; }
+  close() {}
+  isShowing() { return false; }
+  async show() { return "Closed"; }
+}
+
