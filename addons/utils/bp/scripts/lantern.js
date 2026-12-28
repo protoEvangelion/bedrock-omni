@@ -17,7 +17,9 @@ function holdingLantern(player) {
     const main = equippable.getEquipment(EquipmentSlot.Mainhand);
     if (main?.typeId === IDS.lantern) return true;
     const off = equippable.getEquipment(EquipmentSlot.Offhand);
-    return off?.typeId === IDS.lantern;
+    if (off?.typeId === IDS.lantern) return true;
+    // The worn backpack carries the light too (like the lantern, no icon shown).
+    return equippable.getEquipment(EquipmentSlot.Chest)?.typeId === IDS.backpack;
   } catch {
     return false;
   }
@@ -29,10 +31,13 @@ function tickLanterns() {
       if (holdingLantern(player)) {
         const existing = player.getEffect("night_vision");
         if (!existing || existing.duration < CONFIG.lantern.refreshBelowTicks) {
+          const worn = player
+            .getComponent("minecraft:equippable")
+            ?.getEquipment(EquipmentSlot.Chest)?.typeId === IDS.backpack;
           player.addEffect("night_vision", CONFIG.lantern.durationTicks, {
             amplifier: 0,
             showParticles: false,
-            showIcon: true,
+            showIcon: !worn,
           });
         }
       }

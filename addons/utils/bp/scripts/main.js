@@ -25,6 +25,7 @@ import { initNetherHelmet } from "./netherhelmet.js";
 import { initChunkLoader } from "./chunkloader.js";
 import { initUiTest } from "./uitest.js";
 import { initBox } from "./box.js";
+import { initBackpack } from "./backpack.js";
 
 // All of these work off events, so they only need subscribing.
 initOmnitool();
@@ -40,6 +41,7 @@ initNetherHelmet();
 initChunkLoader();
 initUiTest();
 initBox();
+initBackpack();
 
 // ---------------------------------------------------------------------------
 // The item identifiers moved from `jetpack:` to `utils:`. Swap any old jetpack

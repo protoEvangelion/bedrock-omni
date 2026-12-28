@@ -255,6 +255,7 @@ export const IDS = {
   tractorTool: "utils:tractortool",
   chunkLoader: "utils:chunkloader",
   box: "utils:box",
+  backpack: "utils:backpack",
   aquarium: "utils:aquarium",
   buildTool: "utils:buildtool",
   trashcanItem: "utils:trashcan",
