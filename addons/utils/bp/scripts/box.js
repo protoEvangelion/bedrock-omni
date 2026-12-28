@@ -522,7 +522,9 @@ async function viewMenu(player) {
     // multiButtonRow supports at most 3 buttons per row
     for (let i = 0; i < entries.length; i += 3) {
       const row = entries.slice(i, i + 3).map((e) => ({
-        label: e.view === active ? `\u00a7a${e.label}` : e.label,
+        // plain labels only: colour-code prefixes render as a weird glyph in
+        // CustomForm buttons and push the name into an ellipsis
+        label: e.label,
         onClick: () => {
           chosen = e.view;
           try {
