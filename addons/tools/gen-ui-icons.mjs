@@ -72,41 +72,39 @@ const metalLo = [112, 120, 134, 255];
 const dark = dn;
 
 // ---- back arrow -----------------------------------------------------------
+// Chunky 16x16 Minecraft-style back arrow: tip on the left (x=2, y=8),
+// vertical-backed chevron head, thick 5px shaft out to x=13, 1px near-black
+// outline all around (so the shape spans cols 1..14, rows 2..14).
 const back = mk();
-// dark outline then cream fill inside
-const arrowFill = [
-  "........",
-  "..#.....",
-  "..##....",
-  "..###...",
-  "..####..",
-  "..#####.",
-  "..######",
-  "..#####.",
-  "..####..",
-  "..###...",
-  "..##....",
-  "..#.....",
-];
-const outline = [
-  "...#....",
-  "..##....",
-  "..#.#...",
-  "..#..#..",
-  "..#...#.",
-  "..#....#",
-  "..#....#",
-  "..#....#",
-  "..#...#.",
-  "..#..#..",
-  "..#.#...",
-  "..##....",
-  "...#....",
-];
-draw(back, outline, { "#": [38, 30, 20, 255] }, 2, 1);
-draw(back, arrowFill, { "#": [240, 234, 214, 255] }, 3, 1);
-// subtle shading on the lower half
-draw(back, ["########", "#######.", "######..", "#####...", "####....", "###....."], { "#": [205, 196, 172, 255] }, 3, 7);
+const ARROW_OUTLINE = [26, 20, 14, 255];
+const ARROW_FILL = [244, 238, 220, 255]; // cream
+const ARROW_SHADE = [198, 190, 170, 255]; // subtle grey on the lower half
+const ARROW_HI = [255, 252, 240, 255]; // 1px top highlight
+
+const inArrow = (x, y) => {
+  const dy = Math.abs(y - 8);
+  if (dy > 5) return false;
+  const headLeft = 2 + dy; // apex at (2,8), widens 1px per row
+  if (y >= 3 && y <= 13 && x >= headLeft && x <= 7) return true;
+  const shaft = x >= 7 && x <= 13 && y >= 6 && y <= 10;
+  return shaft;
+};
+
+// fill first, then paint the outline on every empty 4-neighbour of the shape
+for (let y = 0; y < 16; y++) {
+  for (let x = 0; x < 16; x++) {
+    if (!inArrow(x, y)) continue;
+    const col = y >= 9 ? ARROW_SHADE : y <= 7 && !inArrow(x, y - 1) ? ARROW_HI : ARROW_FILL;
+    back.set(x, y, ...col);
+  }
+}
+for (let y = 0; y < 16; y++) {
+  for (let x = 0; x < 16; x++) {
+    if (inArrow(x, y)) continue;
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => inArrow(x + dx, y + dy));
+    if (near) back.set(x, y, ...ARROW_OUTLINE);
+  }
+}
 
 // ---- gear -----------------------------------------------------------------
 const cog = mk();
