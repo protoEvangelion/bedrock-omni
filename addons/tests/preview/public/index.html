@@ -153,6 +153,7 @@ function selectObject(id) {
         : `<div class="muted">This object has no script form UI (item / model / physics only).</div>`}
     </div>`;
   document.getElementById("main").innerHTML = html;
+  if (o.screens?.length) openScreen(o.screens[0].id);
 }
 
 function zoomShot(src) {
