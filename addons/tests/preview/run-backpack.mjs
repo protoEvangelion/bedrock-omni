@@ -100,7 +100,7 @@ function chestSlots() {
 }
 const plain = (t) => String(t ?? "").replace(/\u00a7./g, "");
 const CHEST_PAGE = 60;
-const CHEST_SLOTS = 66;
+const CHEST_SLOTS = 76;
 const chestItems = () => chestSlots().filter((s) => s.slot < CHEST_PAGE && s.icon);
 const chestNames = () => chestItems().map((s) => s.name);
 const chestControl = (name) => chestSlots().find((s) => s.name.startsWith(name));
@@ -159,7 +159,7 @@ function buttonTexts() {
 async function open() {
   await fresh();
   await act({ type: "open_backpack" });
-  assert.equal(form()?.title, "Backpack", "backpack menu should open");
+  assert.ok(String(title()).startsWith("Backpack"), "backpack menu should open");
 }
 
 // legacy script form contents view of a group (/scriptevent utils:bpform);
@@ -173,7 +173,7 @@ async function formView(group = "All items", restart = true) {
 async function openSettings() {
   await open();
   await click("Settings", true);
-  assert.equal(form()?.title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
 }
 
 function setCounts(obj) {
@@ -206,11 +206,11 @@ await step("A1: not wearing -> scriptevent utils:backpack opens nothing", async 
   assert.equal(form(), null);
 });
 
-await step("A2: wearing -> scriptevent utils:backpack opens the menu", async () => {
+await step("A2: wearing -> scriptevent utils:backpack opens the backpack view", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:backpack" });
-  assert.equal(form()?.title, "Backpack");
+  assert.ok(String(title()).startsWith("Backpack - "), title());
 });
 
 await step("A3: wearing + sneak-interact with a full hand does NOT open the menu", async () => {
@@ -229,34 +229,33 @@ await step("A4: backpack removed -> sneak-interact with empty hand does nothing"
   assert.equal(form(), null);
 });
 
-await step("A5: menu header shows summary, active group and all groups", async () => {
+await step("A5: backpack view has the group sidebar with the active view marked", async () => {
   await open();
   const f = form();
-  assert.equal(f.kind, "custom");
-  assert.ok(f.body.includes("11 item types"), f.body);
-  assert.ok(f.body.includes("448 items"), f.body);
-  assert.ok(f.body.includes("Active group: \u00a7fAll items"), f.body);
-  assert.ok(!/slots per page/.test(f.body), "page size noise removed: " + f.body);
-  const labels = buttonTexts();
-  assert.deepEqual(labels.slice(0, 2), ["All items *", "Wood"], "active group is marked with *");
-  assert.deepEqual(labels.slice(-3), ["Rules", "Settings", "Close"]);
-  assert.equal(labels.length, 1 + 8 + 3);
-  assert.ok(customRows().every((r) => r.length <= 3), "3 buttons per row");
+  assert.equal(f.kind, "action");
+  assert.equal(chestAt(60).name, "All items *", "active view marked in the sidebar");
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", "")),
+    ["All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build", "Tools", "Blocks"],
+  );
+  assert.equal(chestAt(69).name, "Settings");
+  assert.equal(form().buttons.length, 76 + 36, "76 buttons + the player's inventory");
 });
 
-await step("A6: Close button closes the menu without reopening anything", async () => {
+await step("A6: cancelling the backpack view closes everything", async () => {
   await open();
-  await click("Close", true);
+  await act({ type: "form_cancel" });
   assert.equal(form(), null);
 });
 
 // ============================================================ B. chest grid
-await step("B1: contents is a 66 button chest form: 60 slots (12 wide) + 6 text buttons", async () => {
+await step("B1: contents is a 76 button chest form: 60 slots (12 wide) + sidebar + 5 controls", async () => {
   await formView();
   const f = form();
   assert.equal(f.kind, "action", "contents renders through the chest JSON-UI");
   assert.equal(title(), "Backpack - All items");
-  assert.equal(f.buttons.length, CHEST_SLOTS + 36, "66 slots + the player's 36 inventory buttons");  const items = chestItems();
+  assert.equal(f.buttons.length, CHEST_SLOTS + 36, "76 slots + the player's 36 inventory buttons");
+  const items = chestItems();
   assert.equal(items[0].name, "Oak Log", "default sort is count high-low");
   assert.equal(items[0].stack, 99, "corner number maxes at 99");
   assert.equal(items[0].icon, "textures/blocks/log_oak");
@@ -265,42 +264,40 @@ await step("B1: contents is a 66 button chest form: 60 slots (12 wide) + 6 text 
   assert.equal(bread.icon, "textures/items/bread");
   const oak = items.find((s) => s.name === "Oak Log");
   assert.ok(oak.lore.some((l) => l.includes("200 in the backpack")), JSON.stringify(oak.lore));
-  assert.ok(chestControl("Groups"), "groups control");
   assert.ok(chestControl("Sort"), "sort control");
   assert.ok(chestControl("Search"), "search control");
-  assert.ok(chestControl("1/1"), "page control");
+  assert.equal(chestAt(73).name, "1/1", "page control");
 });
 
-await step("B2: Gems view filters the slots and Groups returns with the active group marked", async () => {
-  await formView("Gems");
+await step("B2: sidebar switches the view and marks the active group", async () => {
+  await formView("All items");
+  await click("Gems");
   assert.equal(title(), "Backpack - Gems");
   assert.deepEqual(chestNames().sort(), ["Diamond", "Redstone"]);
-  await click("Groups");
-  assert.equal(title(), "Backpack");
-  assert.ok(buttonTexts().includes("Gems *"));
-  assert.ok(form().body.includes("Active group: \u00a7fGems"));
+  assert.equal(chestAt(62).name, "Gems *");
+  await click("All items");
+  assert.ok(title().startsWith("Backpack - All items"));
+  assert.equal(chestAt(60).name, "All items *");
 });
 
-await step("B3: 2 pages -> Next / Prev controls, last page shorter, Groups returns", async () => {
+await step("B3: 2 pages -> Next / Prev controls, last page shorter", async () => {
   await fresh();
   const many = {};
   for (let i = 0; i < 100; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000 - i;
   setCounts(many);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  assert.ok(chestControl("1/2"), JSON.stringify(chestSlots().map((s) => s.name)));
-  assert.equal(chestAt(60).name, " ", "no prev on page 1");
-  assert.equal(chestAt(65).name, ">>");
+  assert.equal(chestAt(73).name, "1/2", JSON.stringify(chestSlots().map((s) => s.name)));
+  assert.equal(chestAt(70).name, " ", "no prev on page 1");
+  assert.equal(chestAt(74).name, ">>");
   assert.equal(chestItems().length, 60);
   await click(">>");
-  assert.ok(chestControl("2/2"));
-  assert.equal(chestAt(60).name, "<<");
+  assert.equal(chestAt(73).name, "2/2");
+  assert.equal(chestAt(70).name, "<<");
   assert.equal(chestItems().length, 40);
-  assert.equal(chestAt(65).name, " ", "no next on the last page");
+  assert.equal(chestAt(74).name, " ", "no next on the last page");
   await click("<<");
-  assert.ok(chestControl("1/2"));
-  await click("Groups");
-  assert.equal(title(), "Backpack");
+  assert.equal(chestAt(73).name, "1/2");
 });
 
 await step("B4: switching group resets the page to 1", async () => {
@@ -336,9 +333,8 @@ await step("B6: empty group shows no item slots and says so in the title", async
   assert.equal(chestItems().length, 0, "no item slots in an empty group");
   assert.equal(title(), "Backpack - Ores (empty)");
   assert.ok(chestControl("Sort"), "controls still there");
-  await click("Groups");
-  assert.equal(title(), "Backpack");
-  assert.ok(buttonTexts().includes("Ores *"));
+  await click("All items");
+  assert.ok(title().startsWith("Backpack - All items"));
 });
 
 await step("B7: cancelling the chest form closes everything", async () => {
@@ -380,11 +376,13 @@ await step("B9: summary reports how many caps are in force", async () => {
   cfg.max = { "minecraft:diamond": 16, "minecraft:redstone": 64 };
   setCfg(cfg);
   await act({ type: "open_backpack" });
+  await click("Settings");
   assert.ok(form().body.includes("2 caps"), form().body);
   cfg.max = { "minecraft:diamond": 16 };
   setCfg(cfg);
   await act({ type: "form_cancel" });
   await act({ type: "open_backpack" });
+  await click("Settings");
   assert.ok(form().body.includes("1 cap"), form().body);
   assert.ok(!form().body.includes("2 caps"), form().body);
 });
@@ -475,7 +473,7 @@ await step("D1: settings screen parity + Back returns to the backpack menu", asy
     "Back",
   ]);
   await click("Back", true);
-  assert.equal(form().title, "Backpack");
+  assert.ok(title().startsWith("Backpack"), title());
 });
 
 await step("D2: collector toggle flips and persists across reopen", async () => {
@@ -503,7 +501,7 @@ await step("D4: ignore held item with an empty hand warns and stays in settings"
   await openSettings();
   await act({ type: "clear_hand" });
   await click("Ignore held item", true);
-  assert.equal(form().title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.ok(msgs().some((m) => m.includes("Hold the item")), JSON.stringify(msgs().slice(-3)));
 });
 
@@ -553,7 +551,7 @@ await step("D7: max for held item needs an item, sets a cap, blank clears it", a
   await click("Max for held item", true);
   assert.equal(form().kind, "modal");
   await act({ type: "form_modal", values: ["12"] });
-  assert.equal(form().title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.equal(H_CFG().max["minecraft:diamond"], 12);
   await click("Max for held item", true);
   await act({ type: "form_modal", values: [""] });
@@ -565,7 +563,7 @@ await step("D8: max modal rejects non-numeric input with feedback", async () => 
   await act({ type: "equip_hand", typeId: "minecraft:diamond", amount: 1 });
   await click("Max for held item", true);
   await act({ type: "form_modal", values: ["abc"] });
-  assert.equal(form().title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.equal(H_CFG().max?.["minecraft:diamond"], undefined, "cap unchanged on garbage input");
   assert.ok(msgs().some((m) => m.toLowerCase().includes("number")), JSON.stringify(msgs().slice(-4)));
 });
@@ -590,7 +588,7 @@ await step("D10: cancelling the max modal changes nothing", async () => {
   await act({ type: "equip_hand", typeId: "minecraft:redstone", amount: 1 });
   await click("Max for held item", true);
   await act({ type: "form_cancel" });
-  assert.equal(form()?.title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.equal(H_CFG().max?.["minecraft:redstone"], undefined);
 });
 
@@ -604,7 +602,7 @@ await step("E1: groups menu shows the presets and Back returns to settings", asy
   assert.ok(f.body.includes("- Misc (Misc) 177 items"), f.body);
   assert.deepEqual(buttonTexts(), ["New group", "Edit rules", "Back"]);
   await click("Back", true);
-  assert.equal(form().title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
 });
 
 await step("E2: New group rejects an empty name with feedback", async () => {
@@ -612,7 +610,7 @@ await step("E2: New group rejects an empty name with feedback", async () => {
   await click("Groups (8)", true);
   await click("New group", true);
   await act({ type: "form_modal", values: ["   ", 0] });
-  assert.equal(form().title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.equal(H_CFG().groups.length, 8);
   assert.ok(msgs().some((m) => /name/i.test(m)), JSON.stringify(msgs().slice(-4)));
 });
@@ -637,7 +635,7 @@ await step("E4: New group adds a custom group, count updates, cancel adds nothin
   await click("Groups (9)", true);
   await click("New group", true);
   await act({ type: "form_cancel" });
-  assert.equal(form().title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.equal(H_CFG().groups.length, 9);
 });
 
@@ -645,15 +643,15 @@ await step("E5: Add held item to group needs a non-backpack item in hand", async
   await openSettings();
   await click("Groups (8)", true);
   await click("Edit rules", true);
-  assert.equal(form().title, "Rules");
+  assert.equal(title(), "Rules");
   await click("Wood", true);
-  assert.ok(form().title.startsWith("Rules - Wood"), form().title);
+  assert.ok(title().startsWith("Rules - Wood"), title());
   await click("+ Add item", true);
-  assert.equal(form().title, "Add to Wood");
+  assert.equal(title(), "Add to Wood");
   await act({ type: "clear_hand" });
   await click("Add held item", true);
   assert.ok(msgs().some((m) => m.includes("Hold the item")), JSON.stringify(msgs().slice(-3)));
-  assert.equal(form().title, "Add to Wood");
+  assert.equal(title(), "Add to Wood");
   await act({ type: "equip_hand", typeId: "utils:backpack", amount: 1 });
   await click("Add held item", true);
   assert.ok(msgs().some((m) => m.includes("cannot be a rule")), JSON.stringify(msgs().slice(-3)));
@@ -670,7 +668,7 @@ await step("E6: Add held item adds it to the chosen group's rule list", async ()
   await click("Add held item", true);
   assert.ok(msgs().some((m) => m.includes("Added") && m.includes("Poppy") && m.includes("Wood")));
   assert.ok(memberIds("Wood").includes("minecraft:poppy"), "rule list now holds the poppy");
-  assert.ok(form().title.startsWith("Rules - Wood"), form().title);
+  assert.ok(title().startsWith("Rules - Wood"), title());
 });
 
 await step("E7: adding the same item twice reports it is already in the group", async () => {
@@ -876,8 +874,8 @@ await step("G1: corrupt ut_bp_items JSON does not break the menu", async () => {
   await act({ type: "wear_backpack" });
   setCounts("{not json");
   await act({ type: "scriptevent", id: "utils:backpack" });
-  assert.equal(form()?.title, "Backpack");
-  assert.ok(form().body.includes("0 item types"), form().body);
+  assert.ok(title().startsWith("Backpack"), title());
+  assert.ok(title().includes("(empty)"), "corrupt data renders as an empty backpack: " + title());
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
 });
 
@@ -886,8 +884,11 @@ await step("G2: corrupt ut_bp_cfg falls back to defaults", async () => {
   await act({ type: "wear_backpack" });
   setCfg("garbage");
   await act({ type: "scriptevent", id: "utils:backpack" });
-  assert.equal(form().title, "Backpack");
-  assert.equal(buttonTexts().filter((t) => t !== "Settings" && t !== "Close" && t !== "Rules").length, 9, "All items + 8 default groups");
+  assert.ok(title().startsWith("Backpack"), title());
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", "")),
+    ["All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build", "Tools", "Blocks"],
+  );
 });
 
 await step("G3: a legacy config without ignore/max arrays is normalised, not fatal", async () => {
@@ -899,12 +900,12 @@ await step("G3: a legacy config without ignore/max arrays is normalised, not fat
     groups: [{ name: "Mob drops", preset: "mobdrops", items: [] }],
   });
   await act({ type: "scriptevent", id: "utils:backpack" });
-  assert.equal(form()?.title, "Backpack");
+  assert.ok(title().startsWith("Backpack"), title());
   await click("Settings", true);
-  assert.equal(form()?.title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   await act({ type: "equip_hand", typeId: "minecraft:diamond", amount: 1 });
   await click("Ignore held item", true); // would throw on undefined cfg.ignore
-  assert.equal(form()?.title, "Backpack - Settings");
+  assert.equal(title(), "Backpack - Settings");
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
   assert.deepEqual(H_CFG().ignore, ["minecraft:diamond"]);
   assert.ok(H_CFG().groups.some((g) => g.name === "Misc" && g.preset === "misc"), "Mob drops migrated to Misc");
@@ -915,9 +916,9 @@ await step("G4: legacy Mob drops group is migrated and all defaults restored", a
   await act({ type: "wear_backpack" });
   setCfg({ collector: true, deleteUnmatched: false, ignore: [], max: {}, groups: [{ name: "Mob drops", preset: "mobdrops", items: [] }] });
   await act({ type: "scriptevent", id: "utils:backpack" });
-  assert.equal(buttonTexts().length, 1 + 8 + 3);
-  assert.ok(buttonTexts().includes("Misc"));
-  assert.ok(!buttonTexts().includes("Mob drops"));
+  const side = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", "")).sort();
+  assert.deepEqual(side, ["All items", "Blocks", "Build", "Food", "Gems", "Misc", "Ores", "Tools", "Wood"]);
+  assert.ok(!side.includes("Mob drops"));
 });
 
 await step("G5: zero / negative / non-numeric counts are ignored by the chest and summary", async () => {
@@ -1031,8 +1032,10 @@ await step("H5: lore is preserved across collect and withdraw", async () => {
 // ============================================================ I. rules screen + catalogue
 await step("I1: Rules root lists every group with its item count", async () => {
   await open();
-  await click("Rules", true);
-  assert.equal(form().title, "Rules");
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
+  assert.equal(title(), "Rules");
   const labels = buttonTexts();
   assert.equal(labels[0], "Wood  \u00a77(178 items)");
   assert.equal(labels[1], "Gems  \u00a77(44 items)");
@@ -1041,9 +1044,11 @@ await step("I1: Rules root lists every group with its item count", async () => {
 
 await step("I2: rule page shows 27 slots per page, removes a tapped slot, and stops collecting it", async () => {
   await open();
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Wood", true);
-  assert.equal(form().title, "Rules - Wood (1/7)");
+  assert.equal(title(), "Rules - Wood (1/7)");
   assert.ok(form().body.includes("178 / 270 slots used"), form().body);
   assert.ok(form().body.includes("Base rule: Wood"), form().body);
   const labels = buttonTexts();
@@ -1067,7 +1072,9 @@ await step("I2: rule page shows 27 slots per page, removes a tapped slot, and st
 
 await step("I3: removing a rule covers every metadata variant of that type", async () => {
   await open();
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Wood", true);
   await click("Barrel", true);
   await act({ type: "form_cancel" });
@@ -1080,7 +1087,9 @@ await step("I3: removing a rule covers every metadata variant of that type", asy
 await step("I4: re-adding a removed preset item restores it instead of storing an extra id", async () => {
   await open();
   await act({ type: "equip_hand", typeId: "minecraft:barrel", amount: 1 });
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Wood", true);
   await click("Barrel", true);
   assert.deepEqual(snap().backpack.rules[0].r, ["minecraft:barrel"]);
@@ -1094,7 +1103,9 @@ await step("I4: re-adding a removed preset item restores it instead of storing a
 await step("I5: browse the catalogue by letter and add an item to a group", async () => {
   await open();
   await act({ type: "clear_hand" });
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Food", true);
   await click("+ Add item", true);
   await click("Browse all items", true);
@@ -1102,7 +1113,7 @@ await step("I5: browse the catalogue by letter and add an item to a group", asyn
   assert.ok(letters.some((t) => t.startsWith("A  ")), JSON.stringify(letters));
   assert.ok(letters.some((t) => t.startsWith("P  ")), JSON.stringify(letters));
   await click("P ", true);
-  assert.ok(/^Add to Food - P \(1\//.test(form().title), form().title);
+  assert.ok(/^Add to Food - P \(1\//.test(title()), title());
   const tips = slotTips();
   assert.ok(tips.length > 0, "browse page shows item slots");
   assert.ok(tips.every((t) => t.startsWith("+ ")), JSON.stringify(tips.slice(0, 5)));
@@ -1123,7 +1134,7 @@ await step("I6: Fill from preset replaces the group list and clears hand edits",
   await click("Groups (9)", true);
   await click("Edit rules", true);
   await click("Shinies", true);
-  assert.equal(form().title, "Rules - Shinies (1/1)");
+  assert.equal(title(), "Rules - Shinies (1/1)");
   assert.ok(form().body.includes("0 / 270 slots used"), form().body);
   await click("+ Add item", true);
   await click("Fill from preset", true);
@@ -1142,7 +1153,7 @@ await step("I7: an 'All items' group collects anything and explains it has no li
   await click("Groups (9)", true);
   await click("Edit rules", true);
   await click("Everything", true);
-  assert.equal(form().title, "Rules - Everything");
+  assert.equal(title(), "Rules - Everything");
   assert.ok(/every item/i.test(form().body), form().body);
   assert.deepEqual(buttonTexts(), ["Change base rule", "Back"]);
   await act({ type: "form_cancel" });
@@ -1161,14 +1172,16 @@ await step("I8: a 270-rule group is 10 pages and refuses an 271st rule", async (
   const ids = CATALOG.slice(0, 270);
   P().setDynamicProperty("ut_bp_rule_8", JSON.stringify({ a: ids, r: [] }));
   await act({ type: "scriptevent", id: "utils:backpack" });
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Big", true);
-  assert.equal(form().title, "Rules - Big (1/10)");
+  assert.equal(title(), "Rules - Big (1/10)");
   assert.ok(form().body.includes("270 / 270 slots used"), form().body);
   // page jump works and the last page holds 27 rows
   await click("Page 1/10", true);
   await click("Page 10  \u00a77(slots 244-270)", true);
-  assert.equal(form().title, "Rules - Big (10/10)");
+  assert.equal(title(), "Rules - Big (10/10)");
   const rows = slotTips();
   assert.equal(rows.length, 27, JSON.stringify(rows.slice(0, 4)));
   // adding more is refused
@@ -1213,7 +1226,9 @@ await step("I11: rules page keeps working when a group is edited from Settings",
   cfg.groups[0].items = ["minecraft:poppy"];
   setCfg(cfg);
   await act({ type: "scriptevent", id: "utils:backpack" });
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Wood", true);
   assert.ok(memberIds("Wood").includes("minecraft:poppy"), "legacy items field migrated to the delta store");
   assert.ok(form().body.includes("179 / 270 slots used"), form().body);
@@ -1225,7 +1240,9 @@ await step("I11: rules page keeps working when a group is edited from Settings",
 await step("I12: a preset fill with hand edits asks before clearing them, and keeping changes nothing", async () => {
   await open();
   await act({ type: "equip_hand", typeId: "minecraft:poppy", amount: 1 });
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Wood", true);
   await click("Barrel", true); // one removal on record
   await click("+ Add item", true);
@@ -1233,7 +1250,7 @@ await step("I12: a preset fill with hand edits asks before clearing them, and ke
   await click("+ Add item", true);
   await click("Fill from preset", true);
   await click("Gems", true);
-  assert.equal(form().title, "Replace Wood's list?");
+  assert.equal(title(), "Replace Wood's list?");
   assert.ok(form().body.includes("1 added item") && form().body.includes("1 removal"), form().body);
   assert.deepEqual(buttonTexts(), ["Replace list", "Keep current list"]);
   await click("Keep current list", true);
@@ -1254,19 +1271,23 @@ await step("I12: a preset fill with hand edits asks before clearing them, and ke
 
 await step("I13: a preset fill with no hand edits applies without a confirmation", async () => {
   await open();
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Misc", true);
   await click("+ Add item", true);
   await click("Fill from preset", true);
   await click("Build / Redstone", true);
-  assert.equal(form().title, "Rules - Misc (1/2)");
+  assert.equal(title(), "Rules - Misc (1/2)");
   assert.equal(snap().backpack.cfg.groups[4].preset, "build");
   assert.ok(form().body.includes("35 / 270 slots used"), form().body);
 });
 
 await step("I14: Restore removed brings back every excluded preset item and then disappears", async () => {
   await open();
-  await click("Rules", true);
+  await click("Settings");
+  await click("Groups (");
+  await click("Edit rules");
   await click("Wood", true);
   await click("Barrel", true);
   await click("Acacia Boat", true);
@@ -1295,7 +1316,7 @@ await step("J1: searching filters the chest slots and shows the match count", as
   assert.equal(chestItems().length, 5);
   await click("Search");
   assert.equal(form().kind, "modal");
-  assert.equal(form().title, "Search backpack");
+  assert.equal(title(), "Search backpack");
   await act({ type: "form_modal", values: ["dia"] });
   assert.equal(form().kind, "action");
   assert.deepEqual(chestNames(), ["Diamond"]);
@@ -1341,11 +1362,9 @@ await step("J4: a query in one view does not leak into another group and clearin
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  await click("Groups");
   await click("Wood");
   assert.ok(chestControl("Search"), "query cleared when picking a group");
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  await click("Groups");
   await click("All items");
   assert.ok(chestControl("Search"));
   assert.equal(chestItems().length, 5, "query cleared when leaving the view");
@@ -1385,7 +1404,7 @@ await step("K1: crouch + jump opens the backpack menu (console friendly trigger)
   await act({ type: "wear_backpack" });
   await act({ type: "sneak", on: true });
   await act({ type: "button", button: "Jump" });
-  assert.equal(form()?.title, "Backpack", "menu opens from a sneaking jump press");
+  assert.ok(title().startsWith("Backpack"), "menu opens from a sneaking jump press");
 });
 
 await step("K2: jump without sneaking, or without wearing the pack, does nothing", async () => {
@@ -1416,7 +1435,7 @@ await step("K4: sneak + interact with an entity opens it too", async () => {
   const mob = harness.__state.entities.find((e) => e.typeId === "utils:jellyfish");
   assert.ok(mob, "seed world should contain a mob: " + JSON.stringify(harness.__state.entities.map((e) => e.typeId)));
   await act({ type: "interact_entity", id: mob.id, sneak: true });
-  assert.equal(form()?.title, "Backpack", "menu opens from a sneaking entity interact");
+  assert.ok(title().startsWith("Backpack"), "menu opens from a sneaking entity interact");
 });
 
 await step("K5: sneak + interact on a block with an empty hand still opens it", async () => {
@@ -1424,7 +1443,7 @@ await step("K5: sneak + interact on a block with an empty hand still opens it", 
   await act({ type: "wear_backpack" });
   await act({ type: "clear_hand" });
   await act({ type: "interact_block", x: 0, y: 99, z: 1, sneak: true });
-  assert.equal(form()?.title, "Backpack");
+  assert.ok(title().startsWith("Backpack"), title());
 });
 
 await step("K6: holding an item, sneak + interact does not open the menu", async () => {

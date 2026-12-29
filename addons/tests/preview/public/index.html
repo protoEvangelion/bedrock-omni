@@ -237,28 +237,40 @@ function renderAction(host, form) {
 
 function renderChest(host, form, mark) {
   const size = Number(mark[1] + mark[2]);
-  const cols = size === 66 ? 12 : 9;
-  const page = size === 66 ? 60 : size;
+  const wide = size === 66 || size === 76;
+  const cols = wide ? 12 : 9;
+  const page = wide ? 60 : size;
   const slots = form.buttons.map(decodeSlot);
   const title = strip(String(form.title).replace(CHEST_MARK, ""));
-  let html = `<div class="mc-panel">`;
-  html += `<div class="mc-title">${esc(title)}</div>`;
-  html += `<div class="mc-grid" style="grid-template-columns:repeat(${cols},18px)">`;
+  const textBtn = (i, w) => {
+    const label = strip(slots[i]?.name ?? "").trim();
+    if (!label) return `<button class="mc-btn blank" style="width:${w}px;flex:none;font-size:10px;padding:0">.</button>`;
+    return `<button class="mc-btn" style="width:${w}px;flex:none;font-size:10px;padding:0" onclick='ev({type:"form_action", index:${i}})'>${esc(label)}</button>`;
+  };
+  let grid = `<div class="mc-grid" style="grid-template-columns:repeat(${cols},18px)">`;
   for (let i = 0; i < page; i++) {
     const d = slots[i] ?? { plain: true, name: "", icon: null, stack: 0, lore: [], tip: "" };
-    html += slotHtml(d, i, d.tip ? `onmouseenter="showTip(event,this)" data-tip="${esc(d.tip)}"` : "");
+    grid += slotHtml(d, i, d.tip ? `onmouseenter="showTip(event,this)" data-tip="${esc(d.tip)}"` : "");
   }
-  html += `</div>`;
-  if (size === 66) {
-    const WIDTHS = [26, 46, 40, 52, 26, 26];
-    html += `<div class="mc-btns" style="gap:0">`;
-    for (let i = 60; i < 66; i++) {
-      const label = strip(slots[i]?.name ?? "").trim();
-      const w = WIDTHS[i - 60];
-      if (!label) { html += `<button class="mc-btn blank" style="width:${w}px;flex:none;font-size:10px;padding:0">.</button>`; continue; }
-      html += `<button class="mc-btn" style="width:${w}px;flex:none;font-size:10px;padding:0" onclick='ev({type:"form_action", index:${i}})'>${esc(label)}</button>`;
+  grid += `</div>`;
+  let html = `<div class="mc-panel"><div class="mc-title">${esc(title)}</div>`;
+  if (size === 76) {
+    let side = `<div class="mc-btns" style="flex-direction:column;gap:0;margin-top:0;width:56px">`;
+    for (let i = 60; i < 70; i++) side += textBtn(i, 56);
+    side += `</div>`;
+    let row = `<div class="mc-btns" style="gap:0">`;
+    const WIDTHS = [40, 52, 52, 30, 40];
+    for (let i = 70; i < 75; i++) row += textBtn(i, WIDTHS[i - 70]);
+    row += `</div>`;
+    html += `<div style="display:flex;gap:2px"><div>${side}</div><div>${grid}${row}</div></div>`;
+  } else {
+    html += grid;
+    if (size === 66) {
+      const WIDTHS = [26, 46, 40, 52, 26, 26];
+      html += `<div class="mc-btns" style="gap:0">`;
+      for (let i = 60; i < 66; i++) html += textBtn(i, WIDTHS[i - 60]);
+      html += `</div>`;
     }
-    html += `</div>`;
   }
   const inv = slots.slice(size);
   if (inv.length >= 36) {

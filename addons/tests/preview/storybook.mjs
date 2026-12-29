@@ -21,34 +21,16 @@ export const OBJECTS = [
     summary: "Worn backpack: collects pickups, 8 groups + rules, 12-wide searchable storage UI.",
     models: ["backpack"],
     screens: [
-      { id: "groups", title: "Group menu", steps: openBackpack },
-      { id: "contents", title: "Contents (chest form)", steps: bpContents("All items") },
-      { id: "contents-gems", title: "Contents: Gems", steps: bpContents("Gems") },
-      {
-        id: "search",
-        title: "Search box",
-        steps: [...bpContents("All items"), { type: "form_action", index: 63 }],
-      },
-      {
-        id: "settings",
-        title: "Settings",
-        steps: [...openBackpack, { type: "form_custom_click", row: 3, col: 1 }],
-      },
-      {
-        id: "groups-admin",
-        title: "Groups list",
-        steps: [
-          ...openBackpack,
-          { type: "form_custom_click", row: 3, col: 1 },
-          { type: "form_action", index: 4 },
-        ],
-      },
+      { id: "contents", title: "Backpack (groups sidebar)", steps: [{ type: "reset" }, { type: "wear_backpack" }, { type: "open_backpack" }] },
+      { id: "contents-gems", title: "Gems group", steps: [...bpContents("All items"), { type: "form_action", index: 62 }] },
+      { id: "search", title: "Search box", steps: [...bpContents("All items"), { type: "form_action", index: 72 }] },
+      { id: "settings", title: "Settings view", steps: [...bpContents("All items"), { type: "form_action", index: 69 }] },
       {
         id: "rules-groups",
         title: "Rules groups",
         steps: [
-          ...openBackpack,
-          { type: "form_custom_click", row: 3, col: 1 },
+          ...bpContents("All items"),
+          { type: "form_action", index: 69 },
           { type: "form_action", index: 4 },
           { type: "form_action", index: 1 },
         ],
