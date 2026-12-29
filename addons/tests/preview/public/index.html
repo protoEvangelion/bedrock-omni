@@ -139,18 +139,18 @@ function selectObject(id) {
       <div><h1>${esc(o.name)}</h1><p>${esc(o.summary ?? "")}</p></div>
     </div>
     <div class="card">
-      <h2>3D model snapshots${o.models?.length ? "" : " (icon only)"}</h2>
-      <div class="shots${o.models?.length ? "" : " nomodel"}">
-        ${shots.map((s) => `<div class="shot" onclick="zoomShot('${esc(s.src)}')"><img src="${esc(s.src)}" loading="lazy" onerror="this.style.opacity=0.2"><span>${esc(s.label)}</span></div>`).join("")}
-      </div>
-      ${o.models?.length ? '<p class="muted" style="margin:8px 0 0">Static PNGs rendered by tools/gen-model-shots.mjs (no three.js in this page).</p>' : ""}
-    </div>
-    <div class="card">
       <h2>UI screens</h2>
       ${o.screens?.length
         ? `<div class="chips" id="chips">${o.screens.map((s) => `<button class="chip" data-screen="${esc(s.id)}" onclick="openScreen('${esc(s.id)}')">${esc(s.title)}</button>`).join("")}</div>
            <div id="formhost" class="mc-wrap"><div class="muted">Pick a screen to open it in the mock runtime. Everything inside is clickable.</div></div>`
         : `<div class="muted">This object has no script form UI (item / model / physics only).</div>`}
+    </div>
+    <div class="card">
+      <h2>3D model snapshots${o.models?.length ? "" : " (icon only)"}</h2>
+      <div class="shots${o.models?.length ? "" : " nomodel"}">
+        ${shots.map((s) => `<div class="shot" onclick="zoomShot('${esc(s.src)}')"><img src="${esc(s.src)}" loading="lazy" onerror="this.style.opacity=0.2"><span>${esc(s.label)}</span></div>`).join("")}
+      </div>
+      ${o.models?.length ? '<p class="muted" style="margin:8px 0 0">Static PNGs rendered by tools/gen-model-shots.mjs (no three.js in this page).</p>' : ""}
     </div>`;
   document.getElementById("main").innerHTML = html;
   if (o.screens?.length) openScreen(o.screens[0].id);
@@ -220,7 +220,7 @@ function decodeSlot(b) {
 
 function slotHtml(d, index, tipAttr) {
   const icon = d.icon
-    ? `<img src="/rp/${esc(d.icon.replace(/^\/?/, ""))}.png" onerror="this.src='/rp/textures/ui/bp_unknown_item.png'">`
+    ? `<img src="/rp/${esc((/^\/?/.test(d.icon) ? d.icon.replace(/^\//, "") : d.icon).replace(/\.png$/, ""))}.png" onerror="this.src='/rp/textures/ui/bp_unknown_item.png'">`
     : "";
   const cnt = !d.plain && d.stack > 1 ? `<span class="cnt">${d.stack}</span>` : "";
   return `<button class="mc-slot" onclick='ev({type:"form_action", index:${index}})' ${tipAttr || ""}>${icon}${cnt}</button>`;
