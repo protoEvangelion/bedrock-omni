@@ -255,14 +255,17 @@ function renderChest(host, form, mark) {
   grid += `</div>`;
   let html = `<div class="mc-panel"><div class="mc-title">${esc(title)}</div>`;
   if (size === 76) {
-    let side = `<div class="mc-btns" style="flex-direction:column;gap:0;margin-top:0;width:56px">`;
-    for (let i = 60; i < 70; i++) side += textBtn(i, 56);
-    side += `</div>`;
+    let tabs = `<div class="mc-grid mc-tabs" style="grid-template-columns:repeat(10,21px);margin-bottom:2px">`;
+    for (let i = 60; i < 70; i++) {
+      const d = slots[i] ?? { plain: true, name: "", icon: null, stack: 0, lore: [], tip: "" };
+      tabs += slotHtml(d, i, d.tip ? `onmouseenter="showTip(event,this)" data-tip="${esc(d.tip)}"` : "");
+    }
+    tabs += `</div>`;
     let row = `<div class="mc-btns" style="gap:0">`;
     const WIDTHS = [40, 52, 52, 30, 40];
     for (let i = 70; i < 75; i++) row += textBtn(i, WIDTHS[i - 70]);
     row += `</div>`;
-    html += `<div style="display:flex;gap:2px"><div>${side}</div><div>${grid}${row}</div></div>`;
+    html += `<div>${tabs}${grid}${row}</div>`;
   } else {
     html += grid;
     if (size === 66) {

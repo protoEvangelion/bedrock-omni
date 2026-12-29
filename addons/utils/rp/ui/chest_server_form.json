@@ -183,33 +183,14 @@
                                                     "text@chest_ui.chest_label": {}
                                                 },
                                                 {
-                                                    "body": {
-                                                        "type": "stack_panel",
-                                                        "orientation": "horizontal",
-                                                        "size": ["100%", "default"],
-                                                        "controls": [
-                                                            {
-                                                                "sidebar@chest_ui.bp_sidebar": {}
-                                                            },
-                                                            {
-                                                                "right": {
-                                                                    "type": "stack_panel",
-                                                                    "orientation": "vertical",
-                                                                    "size": ["216px", "default"],
-                                                                    "controls": [
-                                                                        {
-                                                                            "grid@chest_ui.grid_items": {
-                                                                                "grid_dimensions": [12, 5]
-                                                                            }
-                                                                        },
-                                                                        {
-                                                                            "controls@chest_ui.bp_controls_row": {}
-                                                                        }
-                                                                    ]
-                                                                }
-                                                            }
-                                                        ]
-                                                    }
+                                                    "type": "stack_panel",
+                                                    "orientation": "vertical",
+                                                    "size": ["216px", "default"],
+                                                    "controls": [
+                                                        { "tabs@chest_ui.bp_tabs": {} },
+                                                        { "grid@chest_ui.grid_items": { "grid_dimensions": [12, 5] } },
+                                                        { "controls@chest_ui.bp_controls_row": {} }
+                                                    ]
                                                 },
                                                 {
                                                     "gap2@common.empty_panel": {
@@ -242,72 +223,22 @@
             }
         ]
     },
-    "bp_sidebar": {
+    "bp_tabs": {
         "type": "stack_panel",
-        "orientation": "vertical",
-        "size": ["56px", "default"],
+        "orientation": "horizontal",
+        "size": ["216px", 20],
         "collection_name": "form_buttons",
         "controls": [
-            {
-                "s60@chest_ui.bp_text_button": {
-                    "collection_index": 60,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s61@chest_ui.bp_text_button": {
-                    "collection_index": 61,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s62@chest_ui.bp_text_button": {
-                    "collection_index": 62,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s63@chest_ui.bp_text_button": {
-                    "collection_index": 63,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s64@chest_ui.bp_text_button": {
-                    "collection_index": 64,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s65@chest_ui.bp_text_button": {
-                    "collection_index": 65,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s66@chest_ui.bp_text_button": {
-                    "collection_index": 66,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s67@chest_ui.bp_text_button": {
-                    "collection_index": 67,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s68@chest_ui.bp_text_button": {
-                    "collection_index": 68,
-                    "size": [56, 18]
-                }
-            },
-            {
-                "s69@chest_ui.bp_text_button": {
-                    "collection_index": 69,
-                    "size": [56, 18]
-                }
-            }
+            { "s60@chest_ui.inventory_item_panel": { "collection_index": 60, "size": [21, 18] } },
+            { "s61@chest_ui.inventory_item_panel": { "collection_index": 61, "size": [21, 18] } },
+            { "s62@chest_ui.inventory_item_panel": { "collection_index": 62, "size": [21, 18] } },
+            { "s63@chest_ui.inventory_item_panel": { "collection_index": 63, "size": [21, 18] } },
+            { "s64@chest_ui.inventory_item_panel": { "collection_index": 64, "size": [21, 18] } },
+            { "s65@chest_ui.inventory_item_panel": { "collection_index": 65, "size": [21, 18] } },
+            { "s66@chest_ui.inventory_item_panel": { "collection_index": 66, "size": [21, 18] } },
+            { "s67@chest_ui.inventory_item_panel": { "collection_index": 67, "size": [21, 18] } },
+            { "s68@chest_ui.inventory_item_panel": { "collection_index": 68, "size": [21, 18] } },
+            { "s69@chest_ui.inventory_item_panel": { "collection_index": 69, "size": [21, 18] } }
         ]
     },
     "bp_controls_row": {
