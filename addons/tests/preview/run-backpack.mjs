@@ -216,8 +216,7 @@ await step("B1: All items page lists counts sorted by name (A-Z) with a Sort but
   assert.equal(f.title, "Backpack - All items");
   assert.ok(f.body.includes("Page 1/1"), f.body);
   const labels = buttonTexts();
-  assert.equal(labels[0], "Sort: Name A-Z");
-  assert.equal(labels[labels.length - 1], "Back to groups");
+  assert.deepEqual(labels, ["Search", "Sort: Name A-Z", "Back to groups"]);
   const tips = slotTips();
   assert.equal(tips[0], "Bread x9");
   assert.equal(tips[1], "Diamond x5");
@@ -299,7 +298,7 @@ await step("B6: empty group opens a page with only Back to groups", async () => 
   await act({ type: "open_backpack" });
   await click("Ores", true);
   const labels = buttonTexts();
-  assert.deepEqual(labels, ["Sort: Name A-Z", "Back to groups"]);
+  assert.deepEqual(labels, ["Search", "Sort: Name A-Z", "Back to groups"]);
   assert.equal(slotTips().length, 0, "no slots in an empty group");
   assert.ok(form().body.includes("No items yet"), form().body);
   await click("Back to groups", true);
@@ -319,20 +318,20 @@ await step("B8: Sort button cycles Name A-Z / Z-A / count high-low / low-high an
   await click("All items");
   assert.equal(slotTips()[0], "Bread x9");
   await click("Sort: Name A-Z", true);
-  assert.equal(buttonTexts()[0], "Sort: Name Z-A");
+  assert.equal(buttonTexts()[1], "Sort: Name Z-A");
   assert.equal(slotTips()[0], "Stone x130");
   await click("Sort: Name Z-A", true);
-  assert.equal(buttonTexts()[0], "Sort: Count high-low");
+  assert.equal(buttonTexts()[1], "Sort: Count high-low");
   assert.equal(slotTips()[0], "Oak Log x200");
   await click("Sort: Count high-low", true);
-  assert.equal(buttonTexts()[0], "Sort: Count low-high");
+  assert.equal(buttonTexts()[1], "Sort: Count low-high");
   assert.equal(slotTips()[0], "Shears x1");
   await act({ type: "form_cancel" });
   await act({ type: "open_backpack" });
   await click("All items");
-  assert.equal(buttonTexts()[0], "Sort: Count low-high", "sort mode persists");
+  assert.equal(buttonTexts()[1], "Sort: Count low-high", "sort mode persists");
   await click("Sort: Count low-high", true);
-  assert.equal(buttonTexts()[0], "Sort: Name A-Z");
+  assert.equal(buttonTexts()[1], "Sort: Name A-Z");
   const many = {};
   for (let i = 60; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000;
   setCounts(many);
@@ -1298,6 +1297,106 @@ await step("I14: Restore removed brings back every excluded preset item and then
   assert.equal(memberIds("Wood").length, 178);
   assert.ok(form().body.includes("178 / 270 slots used"), form().body);
   assert.ok(!buttonTexts().some((t) => t.startsWith("Restore removed")), "button gone when nothing is excluded");
+});
+
+// ============================================================ J. search
+// seed a scenario and open the contents page of a view ("All items" or a group)
+async function searchOpen(counts, group = "All items") {
+  await fresh();
+  setCounts(counts);
+  await act({ type: "wear_backpack" });
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  await click(group, true);
+}
+const SEED = { "minecraft:oak_log": 5, "minecraft:oak_planks": 20, "minecraft:diamond": 2, "minecraft:iron_pickaxe": 1, "minecraft:apple": 3 };
+
+await step("J1: searching All items filters the grid by name and shows the match count", async () => {
+  await searchOpen(SEED);
+  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
+  await click("Search", true);
+  assert.equal(form().kind, "modal");
+  assert.equal(form().title, "Search backpack");
+  await act({ type: "form_modal", values: ["dia"] });
+  assert.equal(form().kind, "custom");
+  assert.deepEqual(slotTips(), ["Diamond x2"]);
+  assert.ok(form().body.includes('"dia"'), form().body);
+  assert.ok(form().body.includes("1 match"), form().body);
+  assert.deepEqual(buttonTexts(), ["Search: dia", "Clear search", "Sort: Name A-Z", "Back to groups"]);
+});
+
+await step("J2: search is case-insensitive, matches ids, and Clear search restores the full list", async () => {
+  await searchOpen(SEED);
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["DIAMOND"] });
+  assert.deepEqual(slotTips(), ["Diamond x2"]);
+  await click("Search: DIAMOND", true);
+  await act({ type: "form_modal", values: ["iron_pickaxe"] });
+  assert.deepEqual(slotTips(), ["Iron Pickaxe x1"], "underscored id matches the pretty name");
+  await click("Clear search", true);
+  assert.equal(slotTips().length, 5);
+  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
+});
+
+await step("J3: search works inside a group and combines with the group filter", async () => {
+  await searchOpen(SEED, "Wood");
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["oak"] });
+  assert.equal(form().title, "Backpack - Wood");
+  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
+  await click("Search: oak", true);
+  await act({ type: "form_modal", values: ["diamond"] });
+  assert.equal(slotTips().length, 0, "diamond is not in the Wood group");
+  assert.ok(form().body.includes("0 matches"), form().body);
+});
+
+await step("J4: a query in one view does not leak into another group and clearing happens on leaving", async () => {
+  await searchOpen(SEED);
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["diamond"] });
+  assert.deepEqual(slotTips(), ["Diamond x2"]);
+  await click("Search: diamond", true);
+  await act({ type: "form_modal", values: [""] });
+  assert.equal(slotTips().length, 5, "empty query shows everything");
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["oak"] });
+  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
+  await click("Back to groups", true);
+  await click("Wood", true);
+  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
+  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
+  await click("Back to groups", true);
+  await click("All items", true);
+  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
+  assert.equal(slotTips().length, 5, "query cleared when leaving the view");
+});
+
+await step("J5: cancelling the search box keeps the previous query and results", async () => {
+  await searchOpen(SEED);
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["oak"] });
+  await click("Search: oak", true);
+  await act({ type: "form_cancel" });
+  assert.equal(form().kind, "custom");
+  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
+  assert.ok(buttonTexts().includes("Search: oak"), JSON.stringify(buttonTexts()));
+});
+
+await step("J6: withdrawing from search results keeps the filter and re-counts matches", async () => {
+  await searchOpen(SEED);
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["oak"] });
+  await click("Oak Planks x20", true);
+  assert.equal(snap().backpack.items["minecraft:oak_planks"], undefined, "all 20 withdrawn");
+  assert.deepEqual(slotTips(), ["Oak Log x5"]);
+  assert.ok(form().body.includes('"oak"'), form().body);
+});
+
+await step("J7: searching from a group keeps the group filter and reports no errors", async () => {
+  await searchOpen(SEED, "Wood");
+  await click("Search", true);
+  await act({ type: "form_modal", values: ["oak"] });
+  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
+  assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
 });
 
 // ============================================================ summary
