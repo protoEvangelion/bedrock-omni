@@ -22,3 +22,11 @@
   config.remote.force to "always". Install with "npm run bds -- --server <dir>" (copies packs, writes
   world_*_packs.json, sets texturepack-required). Consoles (Xbox/PS/Switch) cannot join a dedicated
   server at all - only Realms or a world hosted by a player.
+- UI/UX/visual changes MUST be verified in the preview harness before shipping (design: docs/preview-harness-plan.md):
+  - Component tests: `node tests/preview/run-preview.mjs` (drives the real box.js/backpack.js UI flows via the bridge).
+  - Browser preview: `node tests/preview/server.mjs` -> http://127.0.0.1:8790/ (real addon scripts on a mock
+    Bedrock runtime; click forms, fire world events, read the state snapshot; drive with Chrome/preview tools).
+  - Harness files: tests/preview/{preview-loader,preview-server,preview-ui,harness,server}.mjs + public/index.html.
+    Add missing API/events to preview-server.mjs / preview-ui.mjs when a flow isn't covered (small change);
+    if it needs a big change (3D world/entity renderer, console-specific rendering, JSON-UI), call that out
+    instead of guessing. Preview proves flow/icons/state, not Xbox rendering - say what still needs a console check.
