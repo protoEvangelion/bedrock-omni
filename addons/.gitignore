@@ -2,3 +2,5 @@ node_modules/
 *.mcaddon
 *.log
 .DS_Store
+
+tests/preview/.cache/

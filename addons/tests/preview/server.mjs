@@ -13,6 +13,7 @@ const harness = await import("./harness.mjs");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rpDir = path.resolve(here, "../../utils/rp");
+const vanillaCache = path.resolve(here, ".cache/vanilla");
 const publicDir = path.join(here, "public");
 const port = Number(process.env.PREVIEW_PORT || 8790);
 
@@ -50,12 +51,40 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, fs.readFileSync(file), type);
     }
     if (req.method === "GET" && url.pathname.startsWith("/rp/")) {
-      const rel = decodeURIComponent(url.pathname.slice(4));
+      let rel = decodeURIComponent(url.pathname.slice(4));
+      if (!path.extname(rel)) rel += ".png";
       const file = path.resolve(rpDir, rel);
-      if (!file.startsWith(rpDir) || !fs.existsSync(file)) return send(res, 404, "not found", "text/plain");
-      const ext = path.extname(file).toLowerCase();
-      const type = ext === ".png" ? "image/png" : ext === ".json" ? "application/json" : "application/octet-stream";
-      return send(res, 200, fs.readFileSync(file), type);
+      if (file.startsWith(rpDir) && fs.existsSync(file)) {
+        const ext = path.extname(file).toLowerCase();
+        const type = ext === ".png" ? "image/png" : ext === ".json" ? "application/json" : "application/octet-stream";
+        return send(res, 200, fs.readFileSync(file), type);
+      }
+      // vanilla item/block icons are not part of our RP; serve them from a
+      // local dev cache (fetched once from bedrock-samples) so preview
+      // screenshots show the real item art instead of blank slots
+      const vanilla = path.resolve(vanillaCache, rel.endsWith(".png") ? rel : `${rel}.png`);
+      if (vanilla.startsWith(vanillaCache)) {
+        if (fs.existsSync(vanilla)) return send(res, 200, fs.readFileSync(vanilla), "image/png");
+        if (/^textures\/(items|blocks)\//.test(rel)) {
+          try {
+            const url = `https://raw.githubusercontent.com/Mojang/bedrock-samples/main/resource_pack/${rel}`;
+            const r = await fetch(url);
+            if (r.ok) {
+              const buf = Buffer.from(await r.arrayBuffer());
+              fs.mkdirSync(path.dirname(vanilla), { recursive: true });
+              fs.writeFileSync(vanilla, buf);
+              return send(res, 200, buf, "image/png");
+            }
+            console.error(`[rp] vanilla fetch ${r.status} ${url}`);
+          } catch (err) {
+            console.error(`[rp] vanilla fetch failed ${rel}: ${err}`);
+            /* offline: fall through to 404 */
+          }
+        } else {
+          console.error(`[rp] skip vanilla rel=${rel}`);
+        }
+      }
+      return send(res, 404, "not found", "text/plain");
     }
     if (req.method === "GET" && url.pathname === "/api/state") {
       return send(res, 200, JSON.stringify(harness.previewState()));

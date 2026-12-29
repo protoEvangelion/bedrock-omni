@@ -29,6 +29,12 @@
   .fbtn:hover { background: #4a5360; }
   .frow { display: flex; gap: 6px; margin: 5px 0; }
   .frow .fbtn { margin: 0; flex: 1; justify-content: center; text-align: center; }
+  .fbtn { position: relative; }
+  .fbtn .slotimg { width: 26px; height: 26px; image-rendering: pixelated; display: block; }
+  .fbtn .tip { display: none; position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); margin-bottom: 4px;
+    background: rgba(12,16,20,0.92); color: #e6e6e6; font-size: 12px; padding: 3px 7px; border-radius: 4px; white-space: nowrap;
+    z-index: 5; pointer-events: none; }
+  .fbtn:hover .tip, .fbtn.force-hover .tip { display: block; }
   .field { margin: 6px 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
   .field input, .field select { background: #20252b; color: #eee; border: 1px solid #4a5160; padding: 6px; border-radius: 3px; }
   .empty { color: #6f7a86; font-size: 13px; padding: 18px 4px; text-align: center; }
@@ -194,10 +200,13 @@ function renderCustom(host, form) {
       const ri = rowIndex++;
       html += `<div class="frow">`;
       c.buttons.forEach((b, ci) => {
-        const img = b.image?.imageSrc
-          ? `<img src="/rp/${esc(b.image.imageSrc.replace(/^\/?/, ""))}" width="18" height="18" onerror="this.style.display='none'">`
+        if (b.visible === false) return;
+        const tip = b.tooltip ? esc(b.tooltip) : "";
+        const img = b.image?.imageSrc && !/bp_blank\.png$/.test(b.image.imageSrc)
+          ? `<img class="slotimg" src="/rp/${esc(b.image.imageSrc.replace(/^\/?/, ""))}" onerror="this.src='/rp/textures/ui/bp_unknown_item.png'">`
           : "";
-        html += `<button class="fbtn" onclick='ev({type:"form_custom_click", row:${ri}, col:${ci}})'>${img}<span>${esc(b.label)}</span></button>`;
+        const dis = b.disabled ? " disabled" : "";
+        html += `<button class="fbtn"${dis} title="${tip}" onclick='ev({type:"form_custom_click", row:${ri}, col:${ci}})'><span class="tip">${tip}</span>${img}<span>${esc(b.label)}</span></button>`;
       });
       html += `</div>`;
     } else if (c.type === "dropdown") {

@@ -47,11 +47,30 @@ export function serializePending() {
     };
   }
   if (p.kind === "custom") {
+    // resolve observables now, so a live-updating form reads correctly
+    const components = p.components.map((c) => {
+      if (c.type !== "row") return { ...c, text: c.text === undefined ? undefined : since(c.text), label: since(c.label) };
+      return {
+        type: "row",
+        single: c.single,
+        buttons: c.buttons.map((b) => ({
+          label: since(b.label),
+          tooltip: since(b.tooltip),
+          image: b.image ? { imagePackId: since(b.image.imagePackId), imageSrc: since(b.image.imageSrc) } : undefined,
+          visible: b.visible === undefined ? true : !!since(b.visible),
+          disabled: b.disabled === undefined ? false : !!since(b.disabled),
+        })),
+      };
+    });
     return {
       id: p.id,
       kind: "custom",
-      title: p.title,
-      components: p.components,
+      title: since(p.title),
+      body: components
+        .filter((c) => c.type === "label" || c.type === "header")
+        .map((c) => c.text ?? "")
+        .join("\n"),
+      components,
       closeButton: p.closeButton,
     };
   }
@@ -178,15 +197,15 @@ export class CustomForm {
     this.titleText = title;
     this.components = [];
     this.rows = [];
-    this.closeButton = false;
+    this.hasCloseButton = false;
     this._showing = false;
   }
   header(text) {
-    this.components.push({ type: "header", text: since(text) });
+    this.components.push({ type: "header", text });
     return this;
   }
   label(text) {
-    this.components.push({ type: "label", text: since(text) });
+    this.components.push({ type: "label", text });
     return this;
   }
   divider() {
@@ -198,12 +217,17 @@ export class CustomForm {
     return this;
   }
   closeButton() {
-    this.closeButton = true;
+    this.hasCloseButton = true;
     return this;
   }
   button(label, onClick, options) {
-    this.rows.push([{ label: since(label), onClick, options }]);
-    this.components.push({ type: "row", buttons: [{ label: since(label), image: options?.imageDetails }], single: true });
+    const data = { label, onClick, options };
+    this.rows.push([data]);
+    this.components.push({
+      type: "row",
+      buttons: [{ label, tooltip: options?.tooltip, image: options?.imageDetails, visible: options?.visible, disabled: options?.disabled }],
+      single: true,
+    });
     return this;
   }
   multiButtonRow(buttons) {
@@ -216,7 +240,13 @@ export class CustomForm {
     this.rows.push(buttons);
     this.components.push({
       type: "row",
-      buttons: buttons.map((b) => ({ label: since(b.label), image: b.options?.imageDetails })),
+      buttons: buttons.map((b) => ({
+        label: b.label,
+        tooltip: b.options?.tooltip,
+        image: b.options?.imageDetails,
+        visible: b.options?.visible,
+        disabled: b.options?.disabled,
+      })),
     });
     return this;
   }
@@ -255,7 +285,7 @@ export class CustomForm {
       title: this.titleText,
       components: this.components,
       rows: this.rows,
-      closeButton: this.closeButton,
+      closeButton: this.hasCloseButton,
     };
     const promise = startPending(pending);
     return promise;
@@ -263,11 +293,66 @@ export class CustomForm {
 }
 
 function since(v) {
-  if (typeof v === "string") return v;
+  if (v === undefined || v === null) return v;
+  if (typeof v === "object" && typeof v.getData === "function") return since(v.getData());
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return v;
   try {
     return JSON.stringify(v);
   } catch {
     return String(v);
+  }
+}
+
+// ---------------------------------------------------------------- observables
+export class ObservableString {
+  constructor(value = "") {
+    this._v = value;
+    this._subs = new Set();
+  }
+  getData() {
+    return this._v;
+  }
+  setData(v) {
+    this._v = v;
+    for (const cb of this._subs) cb(v);
+  }
+  subscribe(cb) {
+    this._subs.add(cb);
+    return () => this._subs.delete(cb);
+  }
+}
+export class ObservableNumber {
+  constructor(value = 0) {
+    this._v = value;
+    this._subs = new Set();
+  }
+  getData() {
+    return this._v;
+  }
+  setData(v) {
+    this._v = v;
+    for (const cb of this._subs) cb(v);
+  }
+  subscribe(cb) {
+    this._subs.add(cb);
+    return () => this._subs.delete(cb);
+  }
+}
+export class ObservableBoolean {
+  constructor(value = false) {
+    this._v = value;
+    this._subs = new Set();
+  }
+  getData() {
+    return this._v;
+  }
+  setData(v) {
+    this._v = v;
+    for (const cb of this._subs) cb(v);
+  }
+  subscribe(cb) {
+    this._subs.add(cb);
+    return () => this._subs.delete(cb);
   }
 }
 
