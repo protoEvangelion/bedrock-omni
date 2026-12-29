@@ -8,11 +8,11 @@
         "enchanted": "armor_enchanted"
       },
       "textures": {
-        "default": "textures/models/armor/jetpack",
+        "default": "textures/models/armor/aether_backpack",
         "enchanted": "textures/misc/enchanted_actor_glint"
       },
       "geometry": {
-        "default": "geometry.jetpack"
+        "default": "geometry.aether_backpack"
       },
       "scripts": {
         "parent_setup": "variable.chest_layer_visible = 0.0;"
