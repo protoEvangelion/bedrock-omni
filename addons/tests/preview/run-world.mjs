@@ -154,7 +154,7 @@ await step("3d: sneak + interact on a block with empty hand opens the backpack",
   const r = await act({ type: "interact_block", x: 0, y: 99, z: 2, sneak: true });
   assert.ok(r.ok, r.error);
   const f = form();
-  assert.equal(f?.kind, "action");
+  assert.equal(f?.kind, "custom");
   assert.equal(f?.title, "Backpack");
 });
 

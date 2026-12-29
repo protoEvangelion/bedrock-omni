@@ -99,9 +99,12 @@ function chestSlots() {
   });
 }
 const plain = (t) => String(t ?? "").replace(/\u00a7./g, "");
-const chestItems = () => chestSlots().filter((s) => s.slot < 45 && s.icon);
+const CHEST_PAGE = 60;
+const CHEST_SLOTS = 66;
+const chestItems = () => chestSlots().filter((s) => s.slot < CHEST_PAGE && s.icon);
 const chestNames = () => chestItems().map((s) => s.name);
 const chestControl = (name) => chestSlots().find((s) => s.name.startsWith(name));
+const chestAt = (slot) => chestSlots().find((s) => s.slot === slot) ?? { name: "", lore: [], icon: null };
 async function clickSlot(slot) {
   const r = harness.previewAction({ type: "form_action", index: slot });
   assert.ok(r.ok, `click slot ${slot} failed: ${r.error}`);
@@ -229,15 +232,16 @@ await step("A4: backpack removed -> sneak-interact with empty hand does nothing"
 await step("A5: menu header shows summary, active group and all groups", async () => {
   await open();
   const f = form();
-  assert.equal(f.kind, "action");
+  assert.equal(f.kind, "custom");
   assert.ok(f.body.includes("11 item types"), f.body);
   assert.ok(f.body.includes("448 items"), f.body);
   assert.ok(f.body.includes("Active group: \u00a7fAll items"), f.body);
   assert.ok(!/slots per page/.test(f.body), "page size noise removed: " + f.body);
   const labels = buttonTexts();
-  assert.deepEqual(labels.slice(0, 2), ["All items  \u00a7a(active)", "Wood"]);
+  assert.deepEqual(labels.slice(0, 2), ["All items *", "Wood"], "active group is marked with *");
   assert.deepEqual(labels.slice(-3), ["Rules", "Settings", "Close"]);
   assert.equal(labels.length, 1 + 8 + 3);
+  assert.ok(customRows().every((r) => r.length <= 3), "3 buttons per row");
 });
 
 await step("A6: Close button closes the menu without reopening anything", async () => {
@@ -247,74 +251,70 @@ await step("A6: Close button closes the menu without reopening anything", async 
 });
 
 // ============================================================ B. chest grid
-await step("B1: contents is a 54 slot chest form with real item icons and stack numbers", async () => {
+await step("B1: contents is a 66 button chest form: 60 slots (12 wide) + 6 text buttons", async () => {
   await formView();
   const f = form();
   assert.equal(f.kind, "action", "contents renders through the chest JSON-UI");
   assert.equal(title(), "Backpack - All items");
-  assert.equal(f.buttons.length, 54, "54 slot chest layout");
-  const items = chestItems();
-  assert.equal(items[0].name, "Bread");
-  assert.equal(items[0].stack, 9);
-  assert.equal(items[0].icon, "textures/items/bread");
-  assert.equal(items[1].name, "Diamond");
-  assert.equal(items[1].icon, "textures/items/diamond");
+  assert.equal(f.buttons.length, CHEST_SLOTS + 36, "66 slots + the player's 36 inventory buttons");  const items = chestItems();
+  assert.equal(items[0].name, "Oak Log", "default sort is count high-low");
+  assert.equal(items[0].stack, 99, "corner number maxes at 99");
+  assert.equal(items[0].icon, "textures/blocks/log_oak");
+  const bread = items.find((s) => s.name === "Bread");
+  assert.equal(bread.stack, 9);
+  assert.equal(bread.icon, "textures/items/bread");
   const oak = items.find((s) => s.name === "Oak Log");
-  assert.equal(oak.stack, 99, "corner number maxes at 99");
   assert.ok(oak.lore.some((l) => l.includes("200 in the backpack")), JSON.stringify(oak.lore));
-  assert.ok(chestControl("Back to groups"), "control row present");
-  assert.ok(chestControl("Sort: Name A-Z"));
-  assert.ok(chestControl("Search"));
-  assert.ok(chestControl("Page 1/1"));
+  assert.ok(chestControl("Groups"), "groups control");
+  assert.ok(chestControl("Sort"), "sort control");
+  assert.ok(chestControl("Search"), "search control");
+  assert.ok(chestControl("1/1"), "page control");
 });
 
-await step("B2: Gems view filters the slots and Back to groups marks the active group", async () => {
+await step("B2: Gems view filters the slots and Groups returns with the active group marked", async () => {
   await formView("Gems");
   assert.equal(title(), "Backpack - Gems");
-  assert.deepEqual(chestNames(), ["Diamond", "Redstone"]);
-  await click("Back to groups");
+  assert.deepEqual(chestNames().sort(), ["Diamond", "Redstone"]);
+  await click("Groups");
   assert.equal(title(), "Backpack");
-  assert.ok(buttonTexts().includes("Gems  \u00a7a(active)"));
+  assert.ok(buttonTexts().includes("Gems *"));
   assert.ok(form().body.includes("Active group: \u00a7fGems"));
 });
 
-await step("B3: 3 pages -> Next / Prev controls, last page shorter, Back returns", async () => {
+await step("B3: 2 pages -> Next / Prev controls, last page shorter, Groups returns", async () => {
   await fresh();
   const many = {};
   for (let i = 0; i < 100; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000 - i;
   setCounts(many);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  assert.ok(chestControl("Page 1/3"), JSON.stringify(chestSlots().map((s) => s.name)));
-  assert.ok(!chestControl("<< Previous page"), "no prev on page 1");
-  assert.ok(chestControl("Next page >>"));
-  assert.equal(chestItems().length, 45);
-  await click("Next page >>");
-  assert.ok(chestControl("Page 2/3"));
-  assert.ok(chestControl("<< Previous page"));
-  assert.equal(chestItems().length, 45);
-  await click("Next page >>");
-  assert.ok(chestControl("Page 3/3"));
-  assert.equal(chestItems().length, 10);
-  assert.ok(!chestControl("Next page >>"), "no next on the last page");
-  await click("<< Previous page");
-  assert.ok(chestControl("Page 2/3"));
-  await click("Back to groups");
+  assert.ok(chestControl("1/2"), JSON.stringify(chestSlots().map((s) => s.name)));
+  assert.equal(chestAt(60).name, " ", "no prev on page 1");
+  assert.equal(chestAt(65).name, ">>");
+  assert.equal(chestItems().length, 60);
+  await click(">>");
+  assert.ok(chestControl("2/2"));
+  assert.equal(chestAt(60).name, "<<");
+  assert.equal(chestItems().length, 40);
+  assert.equal(chestAt(65).name, " ", "no next on the last page");
+  await click("<<");
+  assert.ok(chestControl("1/2"));
+  await click("Groups");
   assert.equal(title(), "Backpack");
 });
 
 await step("B4: switching group resets the page to 1", async () => {
   await fresh();
   const many = {};
-  for (let i = 0; i < 60; i++) many[`minecraft:oak_plank_${i}`] = 100 - i;
+  for (let i = 0; i < 70; i++) many[`minecraft:oak_plank_${i}`] = 100 - i;
   many["minecraft:diamond"] = 5;
   setCounts(many);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Next page >>");
-  assert.ok(chestControl("Page 2/2"));
+  await click(">>");
+  assert.ok(chestControl("2/2"));
   await act({ type: "scriptevent", id: "utils:bpform", message: "Gems" });
-  assert.ok(chestControl("Page 1/1"));
+  assert.ok(chestControl("1/1"));
   assert.deepEqual(chestNames(), ["Diamond"]);
 });
 
@@ -324,22 +324,21 @@ await step("B5: stale ut_bp_page beyond the last page is clamped", async () => {
   P().setDynamicProperty("ut_bp_page", 99);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Gems" });
-  assert.ok(chestControl("Page 1/1"));
+  assert.ok(chestControl("1/1"));
   assert.equal(snap().backpack.page, 0, "clamped page is written back");
 });
 
-await step("B6: empty group shows no item slots and explains why", async () => {
+await step("B6: empty group shows no item slots and says so in the title", async () => {
   await fresh();
   setCounts({ "minecraft:oak_log": 5 });
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Ores" });
   assert.equal(chestItems().length, 0, "no item slots in an empty group");
-  const page = chestControl("Page");
-  assert.ok(page, "controls still there");
-  assert.ok(page.lore.some((l) => l.includes("No items yet")), JSON.stringify(page.lore));
-  await click("Back to groups");
+  assert.equal(title(), "Backpack - Ores (empty)");
+  assert.ok(chestControl("Sort"), "controls still there");
+  await click("Groups");
   assert.equal(title(), "Backpack");
-  assert.ok(buttonTexts().includes("Ores  \u00a7a(active)"));
+  assert.ok(buttonTexts().includes("Ores *"));
 });
 
 await step("B7: cancelling the chest form closes everything", async () => {
@@ -350,30 +349,28 @@ await step("B7: cancelling the chest form closes everything", async () => {
 
 await step("B8: Sort control cycles all four orders, persists, and resets the page", async () => {
   await formView("All items");
-  assert.equal(chestItems()[0].name, "Bread");
-  await click("Sort: Name A-Z");
-  assert.equal(chestControl("Sort").name, "Sort: Name Z-A");
-  assert.equal(chestItems()[0].name, "Stone");
-  await click("Sort: Name Z-A");
-  assert.equal(chestControl("Sort").name, "Sort: Count high-low");
-  assert.equal(chestItems()[0].name, "Oak Log");
-  await click("Sort: Count high-low");
-  assert.equal(chestControl("Sort").name, "Sort: Count low-high");
-  assert.equal(chestItems()[0].name, "Shears");
+  assert.equal(chestItems()[0].name, "Oak Log", "count high-low is the default");
+  await click("Sort");
+  assert.ok(chestControl("Sort"));
+  assert.equal(chestItems()[0].name, "Shears", "count low-high next");
+  await click("Sort");
+  assert.equal(chestItems()[0].name, "Bread", "name A-Z next");
+  await click("Sort");
+  assert.equal(chestItems()[0].name, "Stone", "name Z-A next");
   await act({ type: "form_cancel" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  assert.equal(chestControl("Sort").name, "Sort: Count low-high", "sort mode persists");
-  await click("Sort: Count low-high");
-  assert.equal(chestControl("Sort").name, "Sort: Name A-Z");
+  assert.equal(chestItems()[0].name, "Stone", "sort mode persists");
+  await click("Sort");
+  assert.equal(chestItems()[0].name, "Oak Log", "back to count high-low");
   const many = {};
-  for (let i = 60; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000;
+  for (let i = 70; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000;
   setCounts(many);
   await act({ type: "form_cancel" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Next page >>");
-  assert.ok(chestControl("Page 2/2"));
-  await click("Sort: Name A-Z");
-  assert.ok(chestControl("Page 1/2"), "sorting returns to page 1");
+  await click(">>");
+  assert.ok(chestControl("2/2"));
+  await click("Sort");
+  assert.ok(chestControl("1/2"), "sorting returns to page 1");
 });
 
 await step("B9: summary reports how many caps are in force", async () => {
@@ -929,10 +926,8 @@ await step("G5: zero / negative / non-numeric counts are ignored by the chest an
   setCounts({ "minecraft:diamond": 0, "minecraft:dirt": -4, "minecraft:stone": "12", "minecraft:oak_log": 5 });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Stone"]);
-  const sum = chestControl("Page").lore[0].match(/(\d+) item types, (\d+) items/);
-  assert.ok(sum, JSON.stringify(chestControl("Page").lore));
-  assert.equal(sum[1], "2", "stone (string) + oak_log counted");
-  assert.equal(sum[2], "17", "total must be numeric");
+  assert.equal(snap().backpack.items["minecraft:dirt"], undefined);
+  assert.equal(snap().backpack.items["minecraft:diamond"], undefined);
 });
 
 await step("G6: utils:bpinfo scriptevent logs without errors", async () => {
@@ -1304,9 +1299,8 @@ await step("J1: searching filters the chest slots and shows the match count", as
   await act({ type: "form_modal", values: ["dia"] });
   assert.equal(form().kind, "action");
   assert.deepEqual(chestNames(), ["Diamond"]);
-  const page = chestControl("Page");
-  assert.ok(page.lore.some((l) => plain(l).includes('"dia"') && plain(l).includes("1 match")), JSON.stringify(page.lore));
-  assert.ok(chestControl("Search: dia"), "search control shows the query");
+  assert.ok(title().includes('"dia"'), "title shows the active query: " + title());
+  assert.ok(chestControl("Search*"), "search control marks the active query");
 });
 
 await step("J2: search is case-insensitive, matches ids, and an empty query restores the full list", async () => {
@@ -1314,10 +1308,10 @@ await step("J2: search is case-insensitive, matches ids, and an empty query rest
   await click("Search");
   await act({ type: "form_modal", values: ["DIAMOND"] });
   assert.deepEqual(chestNames(), ["Diamond"]);
-  await click("Search: DIAMOND");
+  await click("Search*");
   await act({ type: "form_modal", values: ["iron_pickaxe"] });
   assert.deepEqual(chestNames(), ["Iron Pickaxe"], "underscored id matches the pretty name");
-  await click("Search: iron_pickaxe");
+  await click("Search*");
   await act({ type: "form_modal", values: [""] });
   assert.equal(chestItems().length, 5);
   assert.ok(chestControl("Search"), "back to the plain Search label");
@@ -1327,13 +1321,13 @@ await step("J3: search works inside a group and combines with the group filter",
   await searchOpen(SEED, "Wood");
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  assert.equal(title(), "Backpack - Wood");
+  assert.ok(title().startsWith("Backpack - Wood"), title());
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  await click("Search: oak");
+  await click("Search*");
   await act({ type: "form_modal", values: ["diamond"] });
   assert.equal(chestItems().length, 0, "diamond is not in the Wood group");
-  const page = chestControl("Page");
-  assert.ok(page.lore.some((l) => l.includes("0 matches")), JSON.stringify(page.lore));
+  assert.ok(title().includes("0") === false, "no bogus counts in the title");
+  assert.equal(title(), 'Backpack - Wood - "diamond" (empty)');
 });
 
 await step("J4: a query in one view does not leak into another group and clearing happens on leaving", async () => {
@@ -1341,17 +1335,17 @@ await step("J4: a query in one view does not leak into another group and clearin
   await click("Search");
   await act({ type: "form_modal", values: ["diamond"] });
   assert.deepEqual(chestNames(), ["Diamond"]);
-  await click("Search: diamond");
+  await click("Search*");
   await act({ type: "form_modal", values: [""] });
   assert.equal(chestItems().length, 5, "empty query shows everything");
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  await click("Back to groups");
+  await click("Groups");
   await click("Wood");
   assert.ok(chestControl("Search"), "query cleared when picking a group");
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  await click("Back to groups");
+  await click("Groups");
   await click("All items");
   assert.ok(chestControl("Search"));
   assert.equal(chestItems().length, 5, "query cleared when leaving the view");
@@ -1361,10 +1355,10 @@ await step("J5: cancelling the search box keeps the previous query and results",
   await searchOpen(SEED);
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  await click("Search: oak");
+  await click("Search*");
   await act({ type: "form_cancel" });
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  assert.ok(chestControl("Search: oak"), JSON.stringify(chestSlots().map((s) => s.name)));
+  assert.ok(chestControl("Search*"), JSON.stringify(chestSlots().map((s) => s.name)));
 });
 
 await step("J6: withdrawing from search results keeps the filter and re-counts matches", async () => {
@@ -1374,8 +1368,7 @@ await step("J6: withdrawing from search results keeps the filter and re-counts m
   await click("Oak Planks");
   assert.equal(snap().backpack.items["minecraft:oak_planks"], undefined, "all 20 withdrawn");
   assert.deepEqual(chestNames(), ["Oak Log"]);
-  const page = chestControl("Page");
-  assert.ok(page.lore.some((l) => plain(l).includes('"oak"')), JSON.stringify(page.lore));
+  assert.ok(title().includes('"oak"'), JSON.stringify(title()));
 });
 
 await step("J7: searching from a group keeps the group filter and reports no errors", async () => {
