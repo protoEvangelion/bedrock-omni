@@ -632,6 +632,40 @@ class SlotGrid {
   }
 }
 
+/** Ask for a search text and redraw the contents page with that filter. */
+async function searchBox(player) {
+  const modal = new ModalFormData()
+    .title("Search backpack")
+    .textField("Item name", "e.g. log, diamond, sword", getQuery(player));
+  const res = await modal.show(player);
+  if (res.canceled) return contentsGrid(player);
+  const q = String((res.formValues ?? [])[0] ?? "")
+    .trim()
+    .slice(0, 40);
+  setQuery(player, q);
+  setPage(player, 0);
+  return contentsGrid(player);
+}
+
+/** Case-insensitive substring match on the pretty name or the item id. */
+function matchesQuery(key, query) {
+  if (!query) return true;
+  const lower = query.toLowerCase();
+  const q = lower.replace(/\s+/g, "_");
+  const label = labelOfKey(key).toLowerCase();
+  const id = typeOfKey(key).toLowerCase();
+  return label.includes(lower) || id.includes(q) || label.replace(/\s+/g, "_").includes(q);
+}
+
+const QUERIES = new Map();
+function getQuery(player) {
+  return QUERIES.get(player.id) ?? "";
+}
+function setQuery(player, q) {
+  if (q) QUERIES.set(player.id, q);
+  else QUERIES.delete(player.id);
+}
+
 async function contentsGrid(player) {
   const cfg0 = getCfg(player);
   const view0 = getView(player);
@@ -641,8 +675,11 @@ async function contentsGrid(player) {
     const view = getView(player);
     const counts = getCounts(player);
     const sort = getSort(player);
+    const q = getQuery(player);
     const rows = sortRows(
-      Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view)),
+      Object.entries(counts).filter(
+        ([id, n]) => n > 0 && matchesView(id, cfg, view) && matchesQuery(id, q),
+      ),
       sort.id,
     );
     const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
@@ -651,10 +688,30 @@ async function contentsGrid(player) {
     const slice = rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
     grid.title.setData(`${summary(player, cfg)}\nPage ${page + 1}/${pages}`);
     grid.sub.setData(
-      rows.length === 0
-        ? "No items yet - pick items up while wearing the backpack"
-        : "\u00a77Tap a slot to take it out  |  \u00a7fSort: " + sort.label,
+      q
+        ? `\u00a77Search \u00a7f"${q}"\u00a77: ${rows.length} match${rows.length === 1 ? "" : "es"}`
+        : rows.length === 0
+          ? "No items yet - pick items up while wearing the backpack"
+          : "\u00a77Tap a slot to take it out  |  \u00a7fSort: " + sort.label,
     );
+    grid.setRow(grid.topCells, [
+      {
+        label: q ? `Search: ${q.length > 12 ? `${q.slice(0, 12)}..` : q}` : "Search",
+        tooltip: "Search this view by item name",
+        onClick: () => grid.then(() => searchBox(player)),
+      },
+      {
+        label: "Clear search",
+        tooltip: "Show everything in this view again",
+        visible: !!q,
+        onClick: () => {
+          setQuery(player, "");
+          setPage(player, 0);
+          draw();
+        },
+      },
+      { label: "", visible: false },
+    ]);
     grid.setSlots(
       slice.map(([key, n]) => ({
         tooltip: `${labelOfKey(key)} x${n}`,
@@ -692,7 +749,15 @@ async function contentsGrid(player) {
         },
       },
     ]);
-    grid.setRow(grid.footCells, [{ label: "Back to groups", onClick: () => grid.then(() => groupMenu(player)) }]);
+    grid.setRow(grid.footCells, [
+      {
+        label: "Back to groups",
+        onClick: () => {
+          setQuery(player, "");
+          grid.then(() => groupMenu(player));
+        },
+      },
+    ]);
   };
   draw();
   return grid.show();
@@ -716,8 +781,9 @@ async function pageMenuList(player) {
   const view = getView(player);
   const counts = getCounts(player);
   const sort = getSort(player);
+  const q = getQuery(player);
   const rows = sortRows(
-    Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view)),
+    Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view) && matchesQuery(id, q)),
     sort.id,
   );
   const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
@@ -728,8 +794,16 @@ async function pageMenuList(player) {
   const body = `${summary(player, cfg)}\nPage ${page + 1}/${pages}`;
   const form = new ActionFormData()
     .title(`Backpack - ${view === "all" ? "All items" : view}`)
-    .body(rows.length === 0 ? `${body}\n\u00a77No items yet - pick items up while wearing the backpack` : body);
+    .body(
+      q
+        ? `${body}\n\u00a77Search \u00a7f"${q}"\u00a77: ${rows.length} match${rows.length === 1 ? "" : "es"}`
+        : rows.length === 0
+          ? `${body}\n\u00a77No items yet - pick items up while wearing the backpack`
+          : body,
+    );
   form.button(`Sort: ${sort.label}`);
+  form.button(q ? `Search: ${q}` : "Search");
+  if (q) form.button("Clear search");
   for (const [id, n] of slice) form.button(`${labelOfKey(id)} x${n}`);
   if (page > 0) form.button("<< Previous page");
   if (page < pages - 1) form.button("Next page >>");
@@ -742,12 +816,22 @@ async function pageMenuList(player) {
     const cur = SORTS.findIndex((s) => s.id === sort.id);
     player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
     setPage(player, 0);
-    return pageMenu(player);
+    return pageMenuList(player);
   }
   idx -= 1;
+  if (idx === 0) return searchBox(player);
+  idx -= 1;
+  if (q) {
+    if (idx === 0) {
+      setQuery(player, "");
+      setPage(player, 0);
+      return pageMenuList(player);
+    }
+    idx -= 1;
+  }
   if (idx < slice.length) {
     withdraw(player, slice[idx][0]);
-    return pageMenu(player);
+    return pageMenuList(player);
   }
   idx -= slice.length;
   if (page > 0) {
@@ -1416,6 +1500,7 @@ async function groupMenu(player) {
   const view = res.selection === 0 ? "all" : cfg.groups[res.selection - 1]?.name;
   if (!view) return;
   setView(player, view);
+  setQuery(player, "");
   setPage(player, 0);
   return pageMenu(player);
 }
