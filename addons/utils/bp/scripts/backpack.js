@@ -53,6 +53,16 @@ const GRID_COLS = 3;
 // Contents view: a 54 slot chest form (45 item slots + one row of controls) -
 // utils/rp/ui turns the form into a real chest screen, see chestform.js.
 const CHEST_SLOTS = 76;
+const TAB_ICONS = {
+  wood: "minecraft:oak_log",
+  gems: "minecraft:diamond",
+  ores: "minecraft:iron_ore",
+  food: "minecraft:bread",
+  misc: "minecraft:rotten_flesh",
+  build: "minecraft:bricks",
+  tools: "minecraft:iron_pickaxe",
+  blocks: "minecraft:stone",
+};
 const CHEST_PAGE = 60; // item slots per page (12 wide x 5 rows)
 const SIDEBAR_START = 60; // 9 group buttons (60..68) + Settings (69)
 const SLOT_SETTINGS = 69;
@@ -715,11 +725,29 @@ async function contentsChest(player) {
       stack: n > 99 ? 99 : n,
     });
   });
-  // sidebar: one button per view (all items + groups) then Settings
+  // top tab row: one icon button per view (all items + groups), tooltip = group name
   const views = ["all", ...cfg.groups.map((g) => g.name)];
   const viewLabels = ["All items", ...cfg.groups.map((g) => g.name)];
-  views.forEach((v, i) => form.button(SIDEBAR_START + i, `${viewLabels[i]}${view === v ? " *" : ""}`));
-  form.button(SLOT_SETTINGS, "Settings");
+  const viewIcons = ["minecraft:chest", ...cfg.groups.map((g) => TAB_ICONS[g.preset] || "minecraft:barrel")];
+  views.forEach((v, i) => form.slot(SIDEBAR_START + i, {
+    name: `${viewLabels[i]}${view === v ? " *" : ""}`,
+    lore: ["\u00a77Click to switch view"],
+    texture: iconFor(viewIcons[i]),
+  }));
+  const gi = cfg.groups.findIndex((g) => g.name === view);
+  if (gi >= 0) {
+    form.slot(SLOT_SETTINGS, {
+      name: `Group settings: ${view}`,
+      lore: ["\u00a77Edit which items this group collects"],
+      texture: iconFor("minecraft:writable_book"),
+    });
+  } else {
+    form.slot(SLOT_SETTINGS, {
+      name: "Settings",
+      lore: ["\u00a77Collector, caps and groups"],
+      texture: iconFor("minecraft:comparator"),
+    });
+  }
   // control row: 5 text buttons drawn as real buttons by the 76 layout
   form.button(SLOT_PREV, page > 0 ? "<<" : " ");
   form.button(SLOT_SORT, "Sort");
@@ -732,7 +760,10 @@ async function contentsChest(player) {
   if (res.canceled) return;
   const sel = res.selection;
   if (sel >= SIDEBAR_START && sel <= SLOT_SETTINGS) {
-    if (sel === SLOT_SETTINGS) return settingsMenu(player);
+    if (sel === SLOT_SETTINGS) {
+      if (gi >= 0) return rulesPage(player, gi, 0);
+      return settingsMenu(player);
+    }
     const v = ["all", ...cfg.groups.map((g) => g.name)][sel - SIDEBAR_START];
     if (!v) return contentsChest(player);
     setView(player, v);
