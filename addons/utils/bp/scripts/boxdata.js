@@ -1,13 +1,12 @@
 // Pure storage + rule logic for the Storage Box. No Minecraft imports so it can
 // be unit tested in Node (tests/run.mjs).
 
-export const PRESET_NAMES = ["all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"];
+export const PRESET_NAMES = ["all", "wood", "ore", "food", "misc", "build", "tools", "blocks"];
 
 const PRESET_LABELS = {
   all: "All items",
   wood: "Wood",
-  gems: "Gems",
-  ores: "Ores",
+  ore: "Ore",
   food: "Food",
   misc: "Misc",
   build: "Build / Redstone",
@@ -15,15 +14,20 @@ const PRESET_LABELS = {
   blocks: "Blocks",
 };
 
+// legacy matchers kept so old group presets and configs still classify the same
+const GEMS = (id) => /(diamond|emerald|amethyst|lapis|redstone|quartz|glowstone|coal)/.test(id) && !/_ore$/.test(id);
+const ORES = (id) => /(_ore$|^minecraft:raw_|_ingot$|_nugget$|ancient_debris|netherite)/.test(id);
+
 const PRESETS = {
   all: () => true,
   wood: (id) =>
     /(_log|_wood|planks|_fence|_gate|_door|_trapdoor|_sign|_boat|_sapling|_leaves)$/.test(id) ||
     /planks|_fence|_gate|_door|_trapdoor|_sign|_boat/.test(id) ||
     /^minecraft:(stick|chest|barrel|crafting_table|oak_log|spruce_log|birch_log|jungle_log|acacia_log|dark_oak_log|mangrove_log|cherry_log|pale_oak_log)$/.test(id),
-  gems: (id) =>
-    /(diamond|emerald|amethyst|lapis|redstone|quartz|glowstone|coal)/.test(id) && !/_ore$/.test(id),
-  ores: (id) => /(_ore$|^minecraft:raw_|_ingot$|_nugget$|ancient_debris|netherite)/.test(id),
+  // "ore" is the union of the old gems + ores groups (legacy ids map to it)
+  ore: (id) => GEMS(id) || ORES(id),
+  gems: GEMS,
+  ores: ORES,
   food: (id) =>
     /(apple|bread|carrot|potato|beetroot|wheat|melon|pumpkin|cake|cookie|beef|pork|chicken|mutton|cod|salmon|stew|pie|berry|honey|egg|milk|kelp|dried_kelp)/.test(id),
   misc: (id) =>
@@ -31,16 +35,18 @@ const PRESETS = {
   build: (id) =>
     /(piston|observer|dispenser|dropper|hopper|redstone|repeater|comparator|lever|daylight_detector|note_block|^minecraft:tnt$|tripwire|slime_block|honey_block|scaffolding|ladder|_rail$|iron_bars|^minecraft:chain$|lightning_rod|target$)/.test(id),
   tools: (id) =>
-    /(pickaxe|_axe$|_shovel$|_hoe$|_sword$|shears|flint_and_steel|^minecraft:bow$|crossbow|fishing_rod|trident|spyglass|^minecraft:brush$|shield|bucket|compass|^minecraft:clock$|^minecraft:lead$|name_tag|^minecraft:mace$)/.test(id),
+    /(pickaxe|_axe$|_shovel$|_hoe$|_sword$|shears|flint_and_steel|^minecraft:bow$|crossbow|fishing_rod|trident|spyglass|^minecraft:brush$|shield|bucket|compass|^minecraft:clock$|^minecraft:lead$|name_tag|^minecraft:mace$|_helmet$|_chestplate$|_leggings$|_boots$|elytra)/.test(id),
   blocks: (id) =>
     /(stone|granite|diorite|andesite|deepslate|tuff|calcite|dirt|grass_block|podzol|mycelium|mud|clay|sand|gravel|netherrack|basalt|blackstone|end_stone|purpur|terracotta|concrete|obsidian|prismarine|bricks)/.test(id) &&
-    !/redstone|_ore$|pickaxe|_axe$|_shovel$|_hoe$|_sword$|bucket|furnace|table|torch|lantern|button|lever|repeater|comparator/.test(id),
+    !/redstone|_ore$|pickaxe|_axe$|_shovel$|_hoe$|_sword$|bucket|furnace|table|torch|lantern|button|lever|repeater|comparator|_helmet$|_chestplate$|_leggings$|_boots$|elytra/.test(id),
 };
 
 export const presetLabel = (preset) => PRESET_LABELS[preset] ?? preset;
 
 export function matchPreset(id, preset) {
-  const fn = PRESETS[preset];
+  // old configs used separate gems / ores groups; both now mean "ore"
+  const key = preset === "gems" || preset === "ores" ? "ore" : preset;
+  const fn = PRESETS[key];
   return fn ? fn(id) : false;
 }
 
@@ -51,8 +57,7 @@ export const defaultConfig = () => ({
   max: {},
   groups: [
     { name: "Wood", preset: "wood", items: [] },
-    { name: "Gems", preset: "gems", items: [] },
-    { name: "Ores", preset: "ores", items: [] },
+    { name: "Ore", preset: "ore", items: [] },
     { name: "Food", preset: "food", items: [] },
     { name: "Misc", preset: "misc", items: [] },
     { name: "Build", preset: "build", items: [] },

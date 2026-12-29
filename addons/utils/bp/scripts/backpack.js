@@ -51,8 +51,7 @@ const MAX_RULES = 270; // 60 item slots x 5 pages per group
 const CHEST_SLOTS = 76;
 const TAB_ICONS = {
   wood: "minecraft:oak_log",
-  gems: "minecraft:diamond",
-  ores: "minecraft:iron_ore",
+  ore: "minecraft:diamond_ore",
   food: "minecraft:bread",
   misc: "minecraft:rotten_flesh",
   build: "minecraft:bricks",
@@ -396,10 +395,57 @@ function effectiveGroup(group, rules) {
   return { name: group.name, preset: group.preset, items, removed: rules.r };
 }
 
+/** Old saves kept separate Gems and Ores groups; both presets now mean the
+ *  single "ore" preset. Merge them into one Ore group at the first legacy
+ *  position (and re-index their hand-edit rules) so nothing is collected twice. */
+function migrateLegacyGroups(player, cfg) {
+  const groups = Array.isArray(cfg.groups) ? cfg.groups : [];
+  const isLegacy = (g) =>
+    !!g && (g.preset === "gems" || g.preset === "ores" || g.name === "Gems" || g.name === "Ores");
+  if (!groups.some(isLegacy)) return cfg;
+  const oldRules = groups.map((_, i) => rulesOf(player, i));
+  const newGroups = [];
+  const newRules = [];
+  let merged = null;
+  let mergedRules = null;
+  const items = [];
+  const added = [];
+  const removed = [];
+  groups.forEach((g, i) => {
+    if (!isLegacy(g)) {
+      newGroups.push(g);
+      newRules.push(oldRules[i]);
+      return;
+    }
+    if (!merged) {
+      merged = { ...g, name: "Ore", preset: "ore", items: [] };
+      mergedRules = { a: [], r: [] };
+      newGroups.push(merged);
+      newRules.push(mergedRules);
+    }
+    if (Array.isArray(g.items)) items.push(...g.items);
+    added.push(...(oldRules[i]?.a ?? []));
+    removed.push(...(oldRules[i]?.r ?? []));
+  });
+  merged.items = [...new Set(items)];
+  mergedRules.a = [...new Set(added)];
+  mergedRules.r = [...new Set(removed)];
+  // move the per-group rule properties to their new indices
+  const clearCount = Math.max(groups.length, newGroups.length);
+  for (let i = 0; i < clearCount; i++) saveRules(player, i, { a: [], r: [] });
+  newRules.forEach((r, i) => {
+    if (r.a.length || r.r.length) saveRules(player, i, r);
+  });
+  cfg.groups = newGroups;
+  saveCfg(player, cfg);
+  return cfg;
+}
+
 /** Config with every group resolved, for inGroup / rule matching. Collector
  *  is always on and auto-delete is always off: stored toggles are ignored so
  *  an old save can never turn pickups into deletions. */
 function hydrateCfg(player, cfg) {
+  cfg = migrateLegacyGroups(player, cfg);
   return {
     ...cfg,
     collector: true,
@@ -430,7 +476,10 @@ function getCfg(player) {
           }
         }
         for (const g of defaultConfig().groups) {
-          if (!parsed.groups.some((x) => x.name === g.name || x.preset === g.preset)) parsed.groups.push(g);
+          // legacy gems / ores groups count as the merged Ore group (hydrateCfg
+          // folds them together), so don't append a second Ore group
+          const legacyOre = g.preset === "ore" && parsed.groups.some((x) => x.preset === "gems" || x.preset === "ores" || x.name === "Gems" || x.name === "Ores");
+          if (!legacyOre && !parsed.groups.some((x) => x.name === g.name || x.preset === g.preset)) parsed.groups.push(g);
         }
         // older saves keep their extra rule ids in group.items; move them into
         // the delta store (preset + added - removed) and drop the field
@@ -589,9 +638,10 @@ async function contentsChest(player) {
       stack: n > 99 ? 99 : n,
     });
   });
-  // top tab row: one icon tab per view (all items + groups). Slot 69 is always
-  // the cog, so at most 9 view tabs are drawn; extra custom groups are still
-  // reachable from the rules list.
+  // top tab row: one icon tab per view (all items + groups). Slot 69 holds the
+  // cog ONLY while a group view is open (All items has no settings tab), so at
+  // most 9 view tabs are drawn; extra custom groups are still reachable from
+  // the rules list.
   const tabCount = SLOT_COG - SIDEBAR_START;
   const views = ["all", ...cfg.groups.map((g) => g.name)].slice(0, tabCount);
   const viewLabels = ["All items", ...cfg.groups.map((g) => g.name)].slice(0, tabCount);
@@ -606,12 +656,6 @@ async function contentsChest(player) {
     form.slot(SLOT_COG, {
       name: `Rules - ${view}`,
       lore: ["\u00a77Edit which items this group collects"],
-      texture: iconFor("minecraft:writable_book"),
-    });
-  } else {
-    form.slot(SLOT_COG, {
-      name: "Rules",
-      lore: ["\u00a77Group rules and item lists"],
       texture: "textures/ui/bp_cog.png",
     });
   }
@@ -631,7 +675,8 @@ async function contentsChest(player) {
       clearGroupQueries(player, gi);
       return rulesPage(player, gi, 0);
     }
-    return rulesGroupsMenu(player);
+    // no cog on All items: the empty slot just redraws
+    return contentsChest(player);
   }
   if (sel >= SIDEBAR_START && sel < SLOT_COG) {
     const v = views[sel - SIDEBAR_START];
@@ -938,8 +983,7 @@ function prettySort(ids) {
 
 const PRESET_CHOICES = [
   ["wood", "Wood"],
-  ["gems", "Gems"],
-  ["ores", "Ores"],
+  ["ore", "Ore"],
   ["food", "Food"],
   ["misc", "Misc"],
   ["build", "Build / Redstone"],
@@ -1003,12 +1047,12 @@ async function newGroupModal(player) {
   const modal = new ModalFormData()
     .title("New group")
     .textField("Group name", "e.g. Building")
-    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Wood", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
   const res = await modal.show(player);
   if (!res.canceled) {
     const values = res.formValues ?? [];
     const name = String(values[0] ?? "").trim();
-    const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
+    const preset = ["custom", "all", "wood", "ore", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
     if (name && !cfg.groups.some((g) => g.name === name)) {
       cfg.groups.push({ name, preset });
       saveCfg(player, cfg);

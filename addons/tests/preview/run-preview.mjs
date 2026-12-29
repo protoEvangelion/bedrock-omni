@@ -69,18 +69,17 @@ await step("box: punch opens the groups modal in a 3-per-row grid", async () => 
   assert.equal(rows.length, 4);
   assert.equal(rows[0].buttons.length, 3);
   const labels = rows.flatMap((r) => r.buttons.map((b) => b.label));
-  assert.deepEqual(labels.slice(0, 9), [
+  assert.deepEqual(labels.slice(0, 8), [
     "All items",
     "Wood",
-    "Gems",
-    "Ores",
+    "Ore",
     "Food",
     "Misc",
     "Build",
     "Tools",
     "Blocks",
   ]);
-  assert.deepEqual(labels.slice(9), ["Settings", "Close"]);
+  assert.deepEqual(labels.slice(8), ["Settings", "Close"]);
 });
 
 await step("box: no colour-code glyphs in custom form labels", async () => {
@@ -93,7 +92,7 @@ await step("box: no colour-code glyphs in custom form labels", async () => {
 });
 
 await step("box: selecting a group updates view, name tag and chat", async () => {
-  await clickCustom(2, 2); // Blocks
+  await clickCustom(2, 1); // Blocks
   assert.equal(form(), null, "custom form should close");
   const s = snap();
   assert.equal(s.box.nameTag, "Storage Box - Blocks");
@@ -114,7 +113,7 @@ await step("box: sneak+tap opens the modal again and Settings has Back", async (
       "Delete unmatched: OFF",
       "Ignore held item",
       "Max for held item",
-      "Groups (8)",
+      "Groups (7)",
       "Back",
     ],
   );
@@ -187,9 +186,9 @@ await step("backpack: open shows the chest view with the group sidebar and the r
   assert.equal(f.kind, "action");
   assert.ok(String(f.title).includes("Backpack - All items"), f.title);
   const side = chestOf().slice(60, 70).map((s) => s.name);
-  assert.deepEqual(side.slice(0, 9).map((n) => n.replace(" *", "")), ["All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build", "Tools", "Blocks"]);
+  assert.deepEqual(side.slice(0, 9).map((n) => n.replace(" *", "")), ["All items", "Wood", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "]);
   assert.equal(side[0], "All items *");
-  assert.equal(side[9], "Rules");
+  assert.equal(side[9], " ", "no cog on All items");
 });
 
 // decode the chest form buttons the JSON-UI renders ("stack#NNdur#NN?rName")
@@ -207,13 +206,13 @@ function chestOf() {
 const chestItems = () => chestOf().filter((s) => s.slot < 60 && s.icon);
 const chestByName = (name) => chestOf().find((s) => s.name.startsWith(name));
 
-await step("backpack: selecting Gems filters the chest grid to gems with item icons", async () => {
+await step("backpack: selecting Ore filters the chest grid to gems + ores with item icons", async () => {
   await clickAction(62);
   const f = form();
   assert.equal(f.kind, "action", "contents renders as the chest form");
-  assert.ok(String(f.title).includes("Backpack - Gems"), f.title);
+  assert.ok(String(f.title).includes("Backpack - Ore"), f.title);
   assert.equal(f.buttons.length, 76 + 36, "76 slot chest layout + inventory");
-  assert.deepEqual(chestItems().map((s) => s.name).sort(), ["Diamond", "Redstone"]);
+  assert.deepEqual(chestItems().map((s) => s.name).sort(), ["Diamond", "Iron Ingot", "Redstone"]);
   assert.equal(chestByName("Diamond").icon, "textures/items/diamond");
   assert.equal(chestByName("Redstone").stack, 30);
   assert.ok(chestByName("Sort") && chestByName("Search") && chestByName("1/1"), "control row");
@@ -236,7 +235,7 @@ await step("backpack: unstackable item comes out as one item", async () => {
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
-  await clickAction(67);
+  await clickAction(66);
   const shears = chestByName("Shears");
   assert.ok(shears, JSON.stringify(chestItems().map((s) => s.name)));
   assert.equal(shears.stack, 1);
@@ -270,18 +269,20 @@ await step("backpack: 30 item types show as 30 icon slots in the chest grid", as
   assert.equal(Object.keys(snap().backpack.items).length, 30, "storage untouched by browsing");
 });
 
-await step("backpack: cog on All items opens the rules root and Back returns to the storage view", async () => {
+await step("backpack: no cog on All items; a group cog opens that group's rules and Back returns", async () => {
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await clickAction(69);
+  assert.ok(String(form().title).includes("Backpack - All items"), "empty slot 69 redraws the All items view");
+  assert.equal(chestByName("All items *").slot, 60);
+  await clickAction(61); // Wood tab
+  await clickAction(69); // cog
   const f = form();
   assert.equal(f.kind, "action");
-  assert.equal(f.title, "Rules");
-  assert.ok(f.buttons.some((b) => b.text.startsWith("Wood")), JSON.stringify(f.buttons.map((b) => b.text)));
-  assert.ok(f.buttons.some((b) => b.text === "New group"));
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back"));
-  assert.ok(String(form().title).includes("Backpack - All items"), form().title);
+  assert.ok(String(f.title).includes("Rules - Wood"), f.title);
+  await clickAction(60); // Back tab
+  assert.ok(String(form().title).includes("Backpack - Wood"), form().title);
 });
 
 await step("backpack: stored collector/delete toggles are ignored (collector on, never auto-delete)", async () => {
@@ -344,29 +345,19 @@ await step("backpack: stored max cap is always in force and leaves overflow in t
   assert.ok(snap().messages.some((m) => m.text.includes("cap reached")), JSON.stringify(snap().messages.slice(-2)));
 });
 
-await step("backpack: create custom group and add an item to it through the rules picker", async () => {
+await step("backpack: add an item through the rules picker and it gets collected", async () => {
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
-  await clickAction(69);
-  let f = form();
-  assert.equal(f.title, "Rules");
-  await clickAction(f.buttons.findIndex((b) => b.text === "New group"));
-  f = form();
-  assert.equal(f.kind, "modal");
-  await act({ type: "form_modal", values: ["Flowers", 0] });
-  f = form();
-  assert.ok(snap().messages.some((m) => m.text.includes('Group "Flowers" added')));
-  assert.ok(f.buttons.some((b) => b.text.startsWith("Flowers")), JSON.stringify(f.buttons.map((b) => b.text)));
-  await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Flowers")));
-  assert.equal(form().kind, "action", "rules grid is a chest form");
-  assert.ok(String(form().title).includes("Rules - Flowers"), form().title);
+  await clickAction(63); // Food group
+  await clickAction(69); // cog on the group view
+  assert.ok(String(form().title).includes("Rules - Food"), form().title);
   await clickAction(61); // Add tab -> catalogue picker
-  assert.ok(String(form().title).includes("Add to Flowers"), form().title);
+  assert.ok(String(form().title).includes("Add to Food"), form().title);
   await clickAction(71); // Search control
   assert.equal(form().kind, "modal");
   await act({ type: "form_modal", values: ["poppy"] });
   await clickAction(0); // first result (Poppy)
-  assert.ok(snap().messages.some((m) => m.text.includes("Added") && m.text.includes("Poppy") && m.text.includes("Flowers")));
+  assert.ok(snap().messages.some((m) => m.text.includes("Added") && m.text.includes("Poppy") && m.text.includes("Food")));
   // leave the menus and verify the pickup is collected
   await act({ type: "form_cancel" });
   await act({ type: "pickup", typeId: "minecraft:poppy", amount: 2 });
