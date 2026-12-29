@@ -7,10 +7,11 @@ const openBackpack = [
   { type: "wear_backpack" },
   { type: "open_backpack" },
 ];
-const bpContents = (view = "All items") => [
-  { type: "reset" },
-  { type: "wear_backpack" },
-  { type: "scriptevent", id: "utils:bpform", message: view },
+// open the storage view, pick the Wood tab (61), then the cog (69) -> rules
+const bpRulesGrid = [
+  ...openBackpack,
+  { type: "form_action", index: 61 },
+  { type: "form_action", index: 69 },
 ];
 
 export const OBJECTS = [
@@ -18,23 +19,16 @@ export const OBJECTS = [
     id: "backpack",
     name: "Aether Backpack",
     icon: "textures/items/backpack",
-    summary: "Worn backpack: collects pickups, 8 groups + rules, 12-wide searchable storage UI.",
+    summary: "Worn backpack: collects pickups, 8 groups + rules grids, 12-wide searchable storage UI.",
     models: ["backpack"],
     screens: [
-      { id: "contents", title: "Backpack (groups sidebar)", steps: [{ type: "reset" }, { type: "wear_backpack" }, { type: "open_backpack" }] },
-      { id: "contents-gems", title: "Gems group", steps: [...bpContents("All items"), { type: "form_action", index: 62 }] },
-      { id: "search", title: "Search box", steps: [...bpContents("All items"), { type: "form_action", index: 72 }] },
-      { id: "settings", title: "Settings view", steps: [...bpContents("All items"), { type: "form_action", index: 69 }] },
-      {
-        id: "rules-groups",
-        title: "Rules groups",
-        steps: [
-          ...bpContents("All items"),
-          { type: "form_action", index: 69 },
-          { type: "form_action", index: 4 },
-          { type: "form_action", index: 1 },
-        ],
-      },
+      { id: "contents", title: "Backpack (storage view)", steps: [{ type: "reset" }, { type: "wear_backpack" }, { type: "open_backpack" }] },
+      { id: "contents-gems", title: "Gems group view", steps: [...openBackpack, { type: "form_action", index: 62 }] },
+      { id: "search", title: "Search box", steps: [...openBackpack, { type: "form_action", index: 72 }] },
+      { id: "rules-groups", title: "Rules groups (cog on All items)", steps: [...openBackpack, { type: "form_action", index: 69 }] },
+      { id: "rules-grid", title: "Wood rules grid (cog on a group view)", steps: [...bpRulesGrid] },
+      { id: "rules-search", title: "Rules grid search", steps: [...bpRulesGrid, { type: "form_action", index: 71 }] },
+      { id: "rules-picker", title: "Catalogue picker (Add)", steps: [...bpRulesGrid, { type: "form_action", index: 61 }] },
       {
         id: "icon-test",
         title: "Icon grid test",

@@ -180,7 +180,7 @@ await step("box: grouped pickup lands in the box container sorted", async () => 
 });
 
 // ---------------------------------------------------------------- Backpack
-await step("backpack: open shows the chest view with the group sidebar and Settings", async () => {
+await step("backpack: open shows the chest view with the group sidebar and the rules cog", async () => {
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   const f = form();
@@ -189,7 +189,7 @@ await step("backpack: open shows the chest view with the group sidebar and Setti
   const side = chestOf().slice(60, 70).map((s) => s.name);
   assert.deepEqual(side.slice(0, 9).map((n) => n.replace(" *", "")), ["All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build", "Tools", "Blocks"]);
   assert.equal(side[0], "All items *");
-  assert.equal(side[9], "Settings");
+  assert.equal(side[9], "Rules");
 });
 
 // decode the chest form buttons the JSON-UI renders ("stack#NNdur#NN?rName")
@@ -270,37 +270,36 @@ await step("backpack: 30 item types show as 30 icon slots in the chest grid", as
   assert.equal(Object.keys(snap().backpack.items).length, 30, "storage untouched by browsing");
 });
 
-await step("backpack: settings toggle persists and collector off passes pickups", async () => {
+await step("backpack: cog on All items opens the rules root and Back returns to the storage view", async () => {
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await clickAction(69);
-  let f = form();
-  assert.equal(f.title, "Backpack - Settings");
-  await clickAction(0); // collector off
-  f = form();
-  assert.equal(f.buttons[0].text, "Collector: OFF");
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back")); // Back
-  assert.ok(String(form().title).includes("Backpack"), form().title);
-  await act({ type: "form_cancel" });
-  const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 4 });
-  assert.equal(r.cancel, false);
-  assert.equal(snap().backpack.items["minecraft:diamond"], 5, "diamond count unchanged");
+  const f = form();
+  assert.equal(f.kind, "action");
+  assert.equal(f.title, "Rules");
+  assert.ok(f.buttons.some((b) => b.text.startsWith("Wood")), JSON.stringify(f.buttons.map((b) => b.text)));
+  assert.ok(f.buttons.some((b) => b.text === "New group"));
+  await clickAction(f.buttons.findIndex((b) => b.text === "Back"));
+  assert.ok(String(form().title).includes("Backpack - All items"), form().title);
 });
 
-await step("backpack: delete unmatched ON destroys ungrouped pickup", async () => {
+await step("backpack: stored collector/delete toggles are ignored (collector on, never auto-delete)", async () => {
   await act({ type: "reset" });
-  await act({ type: "open_backpack" });
-  await clickAction(69);
-  await clickAction(1); // delete unmatched ON
-  let f = form();
-  assert.equal(f.buttons[1].text, "Delete unmatched: ON");
-  f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back")); // Back
-  await act({ type: "form_cancel" });
-  const r = await act({ type: "pickup", typeId: "minecraft:poppy", amount: 1 });
-  assert.equal(r.cancel, true);
+  const p = harness.__state.players[0];
+  p.setDynamicProperty(
+    "ut_bp_cfg",
+    JSON.stringify({ collector: false, deleteUnmatched: true, ignore: [], max: {}, groups: [] }),
+  );
+  await act({ type: "wear_backpack" });
+  const diamond = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 4 });
+  assert.equal(diamond.cancel, true, "collector is always on");
+  assert.equal(snap().backpack.items["minecraft:diamond"], 9, "diamond collected");
+  const junk = await act({ type: "pickup", typeId: "minecraft:poppy", amount: 1 });
+  assert.equal(junk.cancel, false, "auto-delete is always off: unmatched passes to the player");
   assert.equal(snap().backpack.items["minecraft:poppy"], undefined);
+  const drop = harness.previewWorld().entities.find((e) => e.kind === "item" && e.item?.typeId === "minecraft:poppy");
+  assert.ok(drop, "poppy item entity is left in the world, not destroyed");
 });
 
 await step("backpack: grouped pickup merges counts (magma block + carpet in Misc)", async () => {
@@ -317,69 +316,56 @@ await step("backpack: grouped pickup merges counts (magma block + carpet in Misc
 });
 
 // ---------------------------------------------------------------- backpack rules
-await step("backpack: ignore held item lets the item pass to inventory", async () => {
+await step("backpack: stored ignore list still lets ignored pickups pass", async () => {
   await act({ type: "reset" });
-  await act({ type: "open_backpack" });
-  await act({ type: "equip_hand", typeId: "minecraft:poppy" });
-  await clickAction(69);
-  let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Ignore held item"));
-  assert.ok(snap().messages.some((m) => m.text.includes("Ignoring") && m.text.includes("Poppy")));
-  await clickAction(f.buttons.findIndex((b) => b.text === "Collector: ON"));
-  await clickAction(form().buttons.findIndex((b) => b.text === "Delete unmatched: OFF"));
-  f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back"));
-  await act({ type: "form_cancel" });
+  const p = harness.__state.players[0];
+  p.setDynamicProperty(
+    "ut_bp_cfg",
+    JSON.stringify({ ignore: ["minecraft:poppy"], max: {}, groups: [] }),
+  );
+  await act({ type: "wear_backpack" });
   const r = await act({ type: "pickup", typeId: "minecraft:poppy", amount: 2 });
   assert.equal(r.cancel, false, "ignored poppy must pass through");
+  const d = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 1 });
+  assert.equal(d.cancel, true, "other items are still collected");
 });
 
-await step("backpack: max held item caps storage and leaves overflow in the inventory", async () => {
-  await act({ type: "form_cancel" });
+await step("backpack: stored max cap is always in force and leaves overflow in the inventory", async () => {
   await act({ type: "reset" });
-  await act({ type: "open_backpack" });
-  await act({ type: "equip_hand", typeId: "minecraft:diamond" });
-  await clickAction(69);
-  let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Max for held item"));
-  f = form();
-  assert.equal(f.kind, "modal");
-  await act({ type: "form_modal", values: ["5"] });
-  f = form();
-  assert.equal(f.title, "Backpack - Settings");
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back"));
-  await act({ type: "form_cancel" });
+  const p = harness.__state.players[0];
+  p.setDynamicProperty(
+    "ut_bp_cfg",
+    JSON.stringify({ ignore: [], max: { "minecraft:diamond": 5 }, groups: [] }),
+  );
+  await act({ type: "wear_backpack" });
   const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 10 });
   assert.equal(r.cancel, false, "over-cap pickups pass to the inventory (nothing is deleted)");
   assert.equal(snap().backpack.items["minecraft:diamond"], 5, "cap keeps 5");
   assert.ok(snap().messages.some((m) => m.text.includes("cap reached")), JSON.stringify(snap().messages.slice(-2)));
 });
 
-await step("backpack: create custom group and add held item to it", async () => {
+await step("backpack: create custom group and add an item to it through the rules picker", async () => {
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
-  await act({ type: "equip_hand", typeId: "minecraft:poppy" });
   await clickAction(69);
   let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Groups")));
-  f = form();
-  assert.equal(f.title, "Backpack - Groups");
+  assert.equal(f.title, "Rules");
   await clickAction(f.buttons.findIndex((b) => b.text === "New group"));
   f = form();
   assert.equal(f.kind, "modal");
   await act({ type: "form_modal", values: ["Flowers", 0] });
   f = form();
   assert.ok(snap().messages.some((m) => m.text.includes('Group "Flowers" added')));
-  
-  await clickAction(form().buttons.findIndex((b) => b.text.startsWith("Groups")));
-  // the held item is added through the Rules screen now
-  await clickAction(form().buttons.findIndex((b) => b.text === "Edit rules"));
-  f = form();
   assert.ok(f.buttons.some((b) => b.text.startsWith("Flowers")), JSON.stringify(f.buttons.map((b) => b.text)));
   await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Flowers")));
-  assert.equal(form().kind, "custom", "rules page is an icon grid");
-  await clickGrid("+ Add item");
-  await clickAction(form().buttons.findIndex((b) => b.text === "Add held item"));
+  assert.equal(form().kind, "action", "rules grid is a chest form");
+  assert.ok(String(form().title).includes("Rules - Flowers"), form().title);
+  await clickAction(61); // Add tab -> catalogue picker
+  assert.ok(String(form().title).includes("Add to Flowers"), form().title);
+  await clickAction(71); // Search control
+  assert.equal(form().kind, "modal");
+  await act({ type: "form_modal", values: ["poppy"] });
+  await clickAction(0); // first result (Poppy)
   assert.ok(snap().messages.some((m) => m.text.includes("Added") && m.text.includes("Poppy") && m.text.includes("Flowers")));
   // leave the menus and verify the pickup is collected
   await act({ type: "form_cancel" });
