@@ -111,8 +111,9 @@ await step("A5: menu header shows summary, active group and all groups", async (
   const f = form();
   assert.equal(f.kind, "action");
   assert.ok(f.body.includes("11 item types"), f.body);
-  assert.ok(f.body.includes("view: All items"), f.body);
+  assert.ok(f.body.includes("448 items"), f.body);
   assert.ok(f.body.includes("Active group: \u00a7fAll items"), f.body);
+  assert.ok(!/slots per page/.test(f.body), "page size noise removed: " + f.body);
   const labels = buttonTexts();
   assert.deepEqual(labels.slice(0, 2), ["All items  \u00a7a(active)", "Wood"]);
   assert.deepEqual(labels.slice(-2), ["Settings", "Close"]);
@@ -126,16 +127,16 @@ await step("A6: Close button closes the menu without reopening anything", async 
 });
 
 // ============================================================ B. views + pages
-await step("B1: All items page lists counts sorted by amount desc", async () => {
+await step("B1: All items page lists counts sorted by name (A-Z) with a Sort button", async () => {
   await open();
   await click("All items", true);
   const f = form();
   assert.equal(f.title, "Backpack - All items");
   assert.ok(f.body.includes("Page 1/1"), f.body);
-  assert.ok(/27 slots per page/.test(f.body));
   const labels = buttonTexts();
-  assert.equal(labels[0], "Oak Log x200");
-  assert.equal(labels[1], "Stone x130");
+  assert.equal(labels[0], "Sort: Name A-Z");
+  assert.equal(labels[1], "Bread x9");
+  assert.equal(labels[2], "Diamond x5");
   assert.equal(labels[labels.length - 1], "Back to groups");
 });
 
@@ -147,7 +148,7 @@ await step("B2: Gems view filters, returns to groups and marks the active group"
   await click("Back to groups", true);
   assert.equal(form().title, "Backpack");
   assert.ok(buttonTexts().includes("Gems  \u00a7a(active)"));
-  assert.ok(form().body.includes("view: Gems"));
+  assert.ok(form().body.includes("Active group: \u00a7fGems"));
 });
 
 await step("B3: 3 pages -> Prev/Next both present, last page shorter, Back returns", async () => {
@@ -195,7 +196,7 @@ await step("B4: switching group resets the page to 1", async () => {
   await click("Back to groups", true);
   await click("Gems", true);
   assert.ok(form().body.includes("Page 1/1"), form().body);
-  assert.equal(buttonTexts()[0], "Diamond x5");
+  assert.equal(buttonTexts()[1], "Diamond x5", "first row after the Sort button");
 });
 
 await step("B5: stale ut_bp_page beyond the last page is clamped", async () => {
@@ -214,7 +215,8 @@ await step("B6: empty group opens a page with only Back to groups", async () => 
   await act({ type: "open_backpack" });
   await click("Ores", true);
   const labels = buttonTexts();
-  assert.deepEqual(labels, ["Back to groups"]);
+  assert.deepEqual(labels, ["Sort: Name A-Z", "Back to groups"]);
+  assert.ok(form().body.includes("No items yet"), form().body);
   await click("Back to groups", true);
   assert.equal(form().title, "Backpack");
   assert.ok(buttonTexts().includes("Ores  \u00a7a(active)"));
@@ -227,6 +229,53 @@ await step("B7: cancelling the page form closes everything", async () => {
   assert.equal(form(), null);
 });
 
+await step("B8: Sort button cycles Name A-Z / Z-A / count high-low / low-high and persists", async () => {
+  await open();
+  await click("All items");
+  assert.equal(buttonTexts()[1], "Bread x9");
+  await click("Sort: Name A-Z", true);
+  assert.equal(buttonTexts()[0], "Sort: Name Z-A");
+  assert.equal(buttonTexts()[1], "Stone x130");
+  await click("Sort: Name Z-A", true);
+  assert.equal(buttonTexts()[0], "Sort: Count high-low");
+  assert.equal(buttonTexts()[1], "Oak Log x200");
+  await click("Sort: Count high-low", true);
+  assert.equal(buttonTexts()[0], "Sort: Count low-high");
+  assert.equal(buttonTexts()[1], "Shears x1");
+  await act({ type: "form_cancel" });
+  await act({ type: "open_backpack" });
+  await click("All items");
+  assert.equal(buttonTexts()[0], "Sort: Count low-high", "sort mode persists");
+  await click("Sort: Count low-high", true);
+  assert.equal(buttonTexts()[0], "Sort: Name A-Z");
+  const many = {};
+  for (let i = 60; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000;
+  setCounts(many);
+  await act({ type: "form_cancel" });
+  await act({ type: "open_backpack" });
+  await click("All items");
+  await click("Next page >>", true);
+  assert.ok(form().body.includes("Page 2/3"));
+  await click("Sort: Name A-Z", true);
+  assert.ok(form().body.includes("Page 1/3"), form().body);
+});
+
+await step("B9: summary reports how many caps are in force", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = require_cfg();
+  cfg.max = { "minecraft:diamond": 16, "minecraft:redstone": 64 };
+  setCfg(cfg);
+  await act({ type: "open_backpack" });
+  assert.ok(form().body.includes("2 caps"), form().body);
+  cfg.max = { "minecraft:diamond": 16 };
+  setCfg(cfg);
+  await act({ type: "form_cancel" });
+  await act({ type: "open_backpack" });
+  assert.ok(form().body.includes("1 cap"), form().body);
+  assert.ok(!form().body.includes("2 caps"), form().body);
+});
+
 // ============================================================ C. withdraw
 await step("C1: withdraw takes a full stack and updates counts + chat", async () => {
   await open();
@@ -237,7 +286,7 @@ await step("C1: withdraw takes a full stack and updates counts + chat", async ()
   assert.equal(s.player.inventory.find((i) => i.id === "minecraft:oak_log").amount, 64);
   assert.ok(msgs().some((m) => m.includes("Took") && m.includes("Oak Log x64")));
   assert.equal(form().title, "Backpack - All items");
-  assert.equal(buttonTexts()[0], "Oak Log x136");
+  assert.ok(buttonTexts().includes("Oak Log x136"), JSON.stringify(buttonTexts()));
 });
 
 await step("C2: withdraw tops up an existing partial stack before using a new slot", async () => {
@@ -579,19 +628,74 @@ await step("F3: wearing another chestplate -> backpack ignores the pickup", asyn
   assert.equal(boxDiamond, 16, "the placed Storage Box takes it instead");
 });
 
-await step("F4: over-cap pickup stores up to the cap, destroys the rest and says so", async () => {
+await step("F4: over-cap pickup is left in the inventory, never destroyed", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
-  setCfg({ ...JSON.parse(JSON.stringify(require_cfg())), max: { "minecraft:diamond": 5 } });
+  const cfg = require_cfg();
+  cfg.max = { "minecraft:diamond": 5 };
+  setCfg(cfg);
   const drop = harness.previewWorld().entities.find((e) => e.kind === "item");
-  await act({ type: "pickup", id: drop.id, typeId: "minecraft:diamond", amount: 10 });
+  const r = await act({ type: "pickup", id: drop.id, typeId: "minecraft:diamond", amount: 10 });
   const s = snap();
-  assert.equal(s.backpack.items["minecraft:diamond"], 5, "cap kept");
-  assert.equal(harness.previewWorld().entities.some((e) => e.id === drop.id), false, "entity gone");
+  assert.equal(s.backpack.items["minecraft:diamond"], 5, "stored count unchanged (already at cap)");
+  assert.equal(r.cancel, false, "pickup is not intercepted so the player keeps it");
   assert.ok(
-    s.messages.some((m) => m.text.includes("Diamond") && (m.text.includes("cap") || m.text.includes("discard") || m.text.includes("full"))),
-    "player must be told items were discarded: " + JSON.stringify(s.messages.slice(-3)),
+    s.messages.some((m) => m.text.includes("Diamond") && m.text.includes("cap reached") && m.text.includes("inventory")),
+    JSON.stringify(s.messages.slice(-3)),
   );
+});
+
+await step("F4b: partial room under the cap still passes the whole stack (no split, no loss)", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = require_cfg();
+  cfg.max = { "minecraft:diamond": 8 };
+  setCfg(cfg);
+  const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 10 });
+  assert.equal(r.cancel, false);
+  assert.equal(snap().backpack.items["minecraft:diamond"], 5, "no partial store");
+  assert.ok(snap().messages.some((m) => m.text.includes("(cap \u00a7f8\u00a7e)")), JSON.stringify(snap().messages.slice(-3)));
+});
+
+await step("F4c: under the cap a pickup is stored normally", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = require_cfg();
+  cfg.max = { "minecraft:diamond": 20 };
+  setCfg(cfg);
+  const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 10 });
+  assert.equal(r.cancel, true);
+  assert.equal(snap().backpack.items["minecraft:diamond"], 15);
+});
+
+await step("F4d: delete unmatched still destroys (explicit opt-in), no cap message", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = require_cfg();
+  cfg.deleteUnmatched = true;
+  setCfg(cfg);
+  const r = await act({ type: "pickup", typeId: "minecraft:poppy", amount: 1 });
+  assert.equal(r.cancel, true);
+  assert.equal(snap().backpack.items["minecraft:poppy"], undefined);
+  assert.ok(!snap().messages.some((m) => m.text.includes("cap reached")));
+});
+
+await step("F8: storage at the JSON limit refuses a new type instead of losing it", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const big = {};
+  for (let i = 0; i < 1000; i++) big[`minecraft:pack_item_${String(i).padStart(4, "0")}`] = 1 + (i % 9);
+  let pad = 0;
+  while (JSON.stringify(big).length < 29950) big[`minecraft:pad_${"x".repeat(40)}_${pad++}`] = 9;
+  setCounts(big);
+  const size = JSON.stringify(big).length;
+  assert.ok(size >= 29950 && size <= 30000, `seed json size ${size}`);
+  const r = await act({ type: "pickup", typeId: "minecraft:emerald", amount: 1 });
+  assert.equal(r.cancel, false, "pickup passes to the inventory");
+  const s = snap();
+  assert.equal(s.backpack.items["minecraft:emerald"], undefined, "not half-saved");
+  assert.ok(s.messages.some((m) => m.text.includes("storage is full")), JSON.stringify(s.messages.slice(-3)));
+  assert.equal(s.errors.length, 0, JSON.stringify(s.errors));
 });
 
 function require_cfg() {
