@@ -56,6 +56,9 @@ export const EnchantmentTypes = {
   getAll: () => [],
 };
 
+export const InputButton = { Jump: "Jump", Sneak: "Sneak" };
+export const ButtonState = { Pressed: "Pressed", Released: "Released" };
+
 export class ItemStack {
   constructor(typeId, amount = 1) {
     this.typeId = typeId;
@@ -471,6 +474,10 @@ export const world = {
     },
     playerStartBreakingBlock: {
       subscribe: (cb) => (handlers("after:playerStartBreakingBlock").push(cb), cb),
+      unsubscribe() {},
+    },
+    playerButtonInput: {
+      subscribe: (cb) => (handlers("after:playerButtonInput").push(cb), cb),
       unsubscribe() {},
     },
   },

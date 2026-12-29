@@ -1399,6 +1399,62 @@ await step("J7: searching from a group keeps the group filter and reports no err
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
 });
 
+// ============================================================ K. opening it
+await step("K1: crouch + jump opens the backpack (console friendly trigger)", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "sneak", on: true });
+  await act({ type: "button", button: "Jump" });
+  assert.equal(form()?.title, "Backpack", "menu opens from a sneaking jump press");
+});
+
+await step("K2: jump without sneaking, or without wearing the pack, does nothing", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "sneak", on: false });
+  await act({ type: "button", button: "Jump" });
+  assert.equal(form(), null, "not sneaking -> no menu");
+  await fresh();
+  await act({ type: "sneak", on: true });
+  await act({ type: "button", button: "Jump" });
+  assert.equal(form(), null, "not wearing the pack -> no menu");
+});
+
+await step("K3: button releases and non-jump buttons do not open it", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "sneak", on: true });
+  await act({ type: "button", button: "Jump", state: "Released" });
+  await act({ type: "button", button: "Sneak", state: "Pressed" });
+  assert.equal(form(), null, "only a Jump press opens the menu");
+});
+
+await step("K4: sneak + interact with an entity opens it too", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "clear_hand" });
+  const mob = harness.__state.entities.find((e) => e.typeId === "utils:jellyfish");
+  assert.ok(mob, "seed world should contain a mob: " + JSON.stringify(harness.__state.entities.map((e) => e.typeId)));
+  await act({ type: "interact_entity", id: mob.id, sneak: true });
+  assert.equal(form()?.title, "Backpack", "menu opens from a sneaking entity interact");
+});
+
+await step("K5: sneak + interact on a block with an empty hand still opens it", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "clear_hand" });
+  await act({ type: "interact_block", x: 0, y: 99, z: 1, sneak: true });
+  assert.equal(form()?.title, "Backpack");
+});
+
+await step("K6: holding an item, sneak + interact does not open the menu", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "equip_hand", typeId: "minecraft:dirt", amount: 1 });
+  await act({ type: "interact_block", x: 0, y: 99, z: 1, sneak: true });
+  assert.equal(form(), null, "a held item keeps the tap for the item/block");
+});
+
 // ============================================================ summary
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} backpack e2e tests passed`);
