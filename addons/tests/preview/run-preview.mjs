@@ -193,48 +193,46 @@ await step("backpack: open shows the group list and Settings", async () => {
   assert.equal(labels[labels.length - 1], "Close");
 });
 
-await step("backpack: selecting Gems filters the page to gems only", async () => {
+await step("backpack: selecting Gems sets the backpack down with gems only", async () => {
   await clickAction(2); // Gems
-  const f = form();
-  assert.equal(f.title, "Backpack - Gems");
-  assert.equal(f.kind, "custom", "contents page is an icon grid");
-  const tips = f.components.filter((c) => c.type === "row").flatMap((r) => r.buttons.map((b) => String(b.tooltip ?? "")));
-  assert.ok(tips.some((t) => t.startsWith("Diamond x5")), JSON.stringify(tips));
-  assert.ok(tips.some((t) => t.startsWith("Redstone x30")), JSON.stringify(tips));
-  assert.ok(!tips.some((t) => t.startsWith("Oak Log")), JSON.stringify(tips));
-  assert.ok(f.components.some((c) => c.type === "row" && c.buttons.some((b) => b.label === "Back to groups")));
+  const chest = snap().entities.find((e) => e.typeId === "utils:bpstore");
+  assert.ok(chest, "container entity set down: " + JSON.stringify(snap().entities.map((e) => e.typeId)));
+  const ids = chest.container.map((s) => s.id);
+  assert.ok(ids.includes("minecraft:diamond") && ids.includes("minecraft:redstone"), JSON.stringify(chest.container));
+  assert.ok(!ids.includes("minecraft:oak_log"), "other groups stay in virtual storage: " + JSON.stringify(ids));
+  assert.equal(form(), null, "no script form") ;
 });
 
-await step("backpack: withdrawing a stack moves it to the inventory", async () => {
-  await act({ type: "form_cancel" });
+await step("backpack: taking a stack from the chest then closing moves it to the inventory", async () => {
+  await act({ type: "close_container" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await clickAction(1); // Wood
-  await clickGrid("Oak Log x200");
+  await act({ type: "take_from_container", typeId: "minecraft:oak_log" });
+  await act({ type: "close_container" });
   const s = snap();
-  assert.equal(s.backpack.items["minecraft:oak_log"], 136);
+  assert.equal(s.backpack.items["minecraft:oak_log"], 136, JSON.stringify(s.backpack.items));
   const invOak = s.player.inventory.find((i) => i.id === "minecraft:oak_log");
   assert.equal(invOak.amount, 64);
-  assert.ok(s.messages.some((m) => m.text.includes("Took") && m.text.includes("Oak Log x64")));
 });
 
-await step("backpack: unstackable withdraw takes exactly one", async () => {
-  await act({ type: "form_cancel" });
+await step("backpack: unstackable item comes out of the chest as a single stack", async () => {
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   const f = form();
   const toolsIdx = f.buttons.findIndex((b) => b.text.startsWith("Tools"));
   await clickAction(toolsIdx);
-  assert.equal(form().title, "Backpack - Tools");
-  await clickGrid("Shears x1");
+  const chest = snap().entities.find((e) => e.typeId === "utils:bpstore");
+  assert.ok(chest, "chest set down for the Tools group");
+  assert.ok(chest.container.some((s) => s.id === "minecraft:shears" && s.amount === 1), JSON.stringify(chest.container));
+  await act({ type: "take_from_container", typeId: "minecraft:shears" });
+  await act({ type: "close_container" });
   const s = snap();
   assert.equal(s.backpack.items["minecraft:shears"], undefined);
-  const invShears = s.player.inventory.find((i) => i.id === "minecraft:shears");
-  assert.equal(invShears.amount, 1);
+  assert.equal(s.player.inventory.find((i) => i.id === "minecraft:shears").amount, 1);
 });
 
-await step("backpack: 30 item types paginate 27 per page with Next/Prev", async () => {
-  await act({ type: "form_cancel" });
+await step("backpack: 30 item types overflow a 54-slot chest and the rest stays in storage", async () => {
   await act({ type: "reset" });
   const p = harness.__state.players[0];
   const many = {};
@@ -246,22 +244,16 @@ await step("backpack: 30 item types paginate 27 per page with Next/Prev", async 
   ];
   misc.forEach((id, i) => (many[`minecraft:${id}`] = 100 - i));
   p.setDynamicProperty("ut_bp_items", JSON.stringify(many));
-  await act({ type: "open_backpack" });
-  await clickAction(5); // Misc
-  let f = form();
-  const tips = (ff) =>
-    ff.components.filter((c) => c.type === "row").flatMap((r) => r.buttons).filter((b) => b.visible !== false && String(b.label ?? "").trim() === "" && b.tooltip).map((b) => b.tooltip);
-  assert.ok(f.body.includes("Page 1/2"), f.body);
-  assert.equal(tips(f).length, 27);
-  await clickGrid("Next >>");
-  f = form();
-  assert.ok(f.body.includes("Page 2/2"), f.body);
-  assert.equal(tips(f).length, 3);
-  await clickGrid("<< Prev");
-  f = form();
-  assert.ok(f.body.includes("Page 1/2"), f.body);
-  await clickGrid("Back to groups");
-  assert.equal(form().title, "Backpack");
+  await act({ type: "wear_backpack" });
+  await act({ type: "sneak", on: true });
+  await act({ type: "button", button: "Jump" });
+  const chest = snap().entities.find((e) => e.typeId === "utils:bpstore");
+  assert.ok(chest, "chest set down");
+  assert.equal(chest.container.length, 54, "one stack each fills the 54 slots");
+  assert.equal(chest.container[0].amount, 64, JSON.stringify(chest.container.slice(0, 3)));
+  await act({ type: "close_container" });
+  assert.equal(Object.keys(snap().backpack.items).length, 30, "all types back in storage");
+  assert.equal(Object.values(snap().backpack.items).reduce((a, b) => a + b, 0), misc.reduce((a, _id, i) => a + 100 - i, 0));
 });
 
 await step("backpack: settings toggle persists and collector off passes pickups", async () => {

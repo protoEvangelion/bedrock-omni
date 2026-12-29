@@ -303,7 +303,9 @@ export class MockEntity {
     this.rotation = options.rotation ?? { x: 0, y: 0 };
     this.bounds = options.bounds ?? { width: 0.8, height: 0.9 };
     this.props = new Map();
-    this.inventory = new Container(typeId === "utils:boxstore" ? 27 : 9);
+    this.inventory = new Container(
+      typeId === "utils:boxstore" ? 27 : typeId === "utils:bpstore" ? 54 : 9,
+    );
   }
   getComponent(id) {
     if (id === "minecraft:inventory") return { container: this.inventory };
@@ -478,6 +480,14 @@ export const world = {
     },
     playerButtonInput: {
       subscribe: (cb) => (handlers("after:playerButtonInput").push(cb), cb),
+      unsubscribe() {},
+    },
+    entityContainerClosed: {
+      subscribe: (cb) => (handlers("after:entityContainerClosed").push(cb), cb),
+      unsubscribe() {},
+    },
+    entityContainerOpened: {
+      subscribe: (cb) => (handlers("after:entityContainerOpened").push(cb), cb),
       unsubscribe() {},
     },
   },
