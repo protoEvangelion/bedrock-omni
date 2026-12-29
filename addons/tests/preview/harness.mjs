@@ -461,6 +461,14 @@ function handleEvent(body) {
       worldRev++;
       return { ok: true };
     }
+    case "button": {
+      // controller/keyboard button press as the client reports it
+      const button = body.button || "Jump";
+      const newButtonState = body.state || "Pressed";
+      emit("after:playerButtonInput", { player, button, newButtonState });
+      worldRev++;
+      return { ok: true, button, newButtonState };
+    }
     case "close_form": {
       return ui.handleFormAction({ type: "form_cancel" });
     }

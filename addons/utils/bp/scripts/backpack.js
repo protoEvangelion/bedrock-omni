@@ -1625,12 +1625,72 @@ export function initBackpack() {
   });
 
   // Open: sneak + interact on a block with an empty hand while wearing it.
+  // The BEFORE event is what actually fires on every client: console clients
+  // do not raise the after event when vanilla would ignore the tap.
+  world.beforeEvents.playerInteractWithBlock?.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player || !player.isSneaking) return;
+      if (!isWearingBackpack(player)) return;
+      if (event.itemStack) return;
+      event.cancel = true;
+      openBackpackMenu(player);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // Sneak + interact on a block - after event path (PC clients that do fire it).
   world.afterEvents.playerInteractWithBlock.subscribe((event) => {
     try {
       const player = event.player;
       if (!player || !player.isSneaking) return;
       if (!isWearingBackpack(player)) return;
       if (event.itemStack) return;
+      openBackpackMenu(player);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // Sneak + interact with an entity (same gesture, aimed at a mob or player).
+  world.beforeEvents.playerInteractWithEntity?.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player || !player.isSneaking) return;
+      if (!isWearingBackpack(player)) return;
+      if (event.itemStack) return;
+      event.cancel = true;
+      openBackpackMenu(player);
+    } catch {
+      /* ignore */
+    }
+  });
+
+  world.afterEvents.playerInteractWithEntity.
+    subscribe?.((event) => {
+      try {
+        const player = event.player;
+        if (!player || !player.isSneaking) return;
+        if (!isWearingBackpack(player)) return;
+        if (event.itemStack) return;
+        openBackpackMenu(player);
+      } catch {
+        /* ignore */
+      }
+    });
+
+  // Console friendly fallback: the block interact event is not raised on every
+  // client when nothing would be done with the tap, so also open on a sneaking
+  // jump press (crouch + A on an Xbox controller).
+  world.afterEvents.playerButtonInput?.subscribe((event) => {
+    try {
+      const player = event.player;
+      if (!player) return;
+      if (String(event.button) !== "Jump") return;
+      if (String(event.newButtonState) !== "Pressed") return;
+      if (!player.isSneaking) return;
+      if (!isWearingBackpack(player)) return;
       openBackpackMenu(player);
     } catch {
       /* ignore */
