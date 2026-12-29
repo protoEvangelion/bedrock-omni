@@ -5,4 +5,4 @@ node_modules/
 
 tests/preview/.cache/
 
-addons/docs/ui-shots/
+docs/ui-shots/
