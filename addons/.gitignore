@@ -4,3 +4,5 @@ node_modules/
 .DS_Store
 
 tests/preview/.cache/
+
+addons/docs/ui-shots/
