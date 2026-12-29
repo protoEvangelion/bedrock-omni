@@ -72,35 +72,33 @@ class Canvas {
   rect(x, y, w, h, color) {
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) this.set(xx, yy, color);
   }
-  /** fill + rounded edge shading so a face reads as a padded panel */
-  panel(x, y, w, h, base, light, dark) {
-    this.rect(x, y, w, h, base);
-    for (let yy = y; yy < y + h; yy++) {
-      this.set(x, yy, light);
-      this.set(x + w - 1, yy, dark);
-    }
-    for (let xx = x; xx < x + w; xx++) {
-      this.set(xx, y, light);
-      this.set(xx, y + h - 1, dark);
-    }
-  }
 }
 
 // ---------------------------------------------------------------- palette
-const TAN = [166, 122, 74];
-const TAN_L = [198, 152, 98];
-const TAN_D = [128, 90, 52];
-const LEATHER_D = [92, 63, 38];
-const LEATHER_DD = [62, 41, 24];
-const STRAP = [74, 52, 34];
-const STEEL = [150, 156, 166];
-const STEEL_D = [100, 106, 118];
-const STEEL_L = [190, 196, 206];
-const BRASS = [214, 168, 72];
-const CYAN = [96, 226, 240];
-const CYAN_D = [48, 148, 168];
-const CYAN_CORE = [200, 250, 255];
-const OUTLINE = [34, 24, 16];
+// High-contrast adventurer palette: warm saddle tan body, dark leather base
+// and straps, brass hardware, teal energy accents.
+const TAN = [178, 124, 72];
+const TAN_L = [216, 168, 112];
+const TAN_LL = [240, 202, 148];
+const TAN_D = [124, 82, 44];
+const TAN_DD = [90, 56, 30];
+const LEATHER_D = [104, 68, 40];
+const LEATHER_DD = [56, 34, 18];
+const STRAP = [48, 32, 18];
+const STEEL = [162, 170, 184];
+const STEEL_D = [98, 106, 122];
+const STEEL_DD = [58, 64, 78];
+const STEEL_L = [216, 224, 236];
+const BRASS = [228, 178, 72];
+const BRASS_L = [252, 220, 128];
+const BRASS_D = [150, 102, 36];
+const CYAN = [92, 236, 252];
+const CYAN_D = [36, 134, 162];
+const CYAN_CORE = [220, 254, 255];
+const OUTLINE = [34, 22, 14];
+
+/** scale an RGB triple (per-cube tone so upper/mid/base read apart) */
+const mul = (col, f) => col.slice(0, 3).map((v) => Math.max(0, Math.min(255, Math.round(v * f))));
 
 // ================================================================ item icon
 function itemIcon() {
@@ -134,13 +132,13 @@ function itemIcon() {
 
   // top flap band + small brass buckle (inset so the shoulders stay visible)
   for (let x = 5; x <= 10; x++) {
-    c.set(x, 4, TAN_L);
+    c.set(x, 4, TAN_LL);
     c.set(x, 5, TAN_L);
     c.set(x, 6, LEATHER_D);
   }
-  c.set(7, 5, BRASS);
+  c.set(7, 5, BRASS_L);
   c.set(8, 5, BRASS);
-  c.set(7, 6, STEEL_D);
+  c.set(7, 6, BRASS_D);
   c.set(8, 6, STEEL_D);
 
   // centre strap running from the buckle down to the pocket
@@ -157,13 +155,15 @@ function itemIcon() {
   c.set(2, 11, LEATHER_DD);
   c.set(13, 11, LEATHER_DD);
 
-  // outer pocket with a vertical zip
+  // outer pocket with a vertical zip and a padded highlight
   for (let y = 8; y <= 11; y++) {
     for (let x = 5; x <= 10; x++) {
       const edge = y === 8 || y === 11 || x === 5 || x === 10;
       c.set(x, y, edge ? TAN_D : TAN);
     }
   }
+  c.set(6, 9, TAN_L);
+  c.set(9, 10, TAN_DD);
   c.set(7, 9, STEEL_L);
   c.set(8, 9, STEEL_D);
   c.set(7, 10, STEEL_D);
@@ -218,88 +218,197 @@ const CUBES = [
   { name: "bell_r", origin: [1.3, 10.2, 3], size: [1.2, 0.9, 1.2], uv: [32, 24], style: "glow" },
 ];
 
-/** the six face rectangles of a Bedrock box-UV net */
+/** the six face rectangles of a Bedrock box-UV net (standard layout) */
+// Cube sizes are fractional, so every face is snapped outwards to whole pixels
+// (floor start, ceil end). That paints a 1px bleed margin around the sampled
+// area and stops the game/preview from reading empty atlas pixels as seams.
 function faceRects(size, uv) {
   const [w, h, d] = size;
   const [u, v] = uv;
-  const W = (x) => Math.round(x);
-  const H = (y) => Math.round(y);
+  const R = (u0, v0, fw, fh) => {
+    const x = Math.floor(u0);
+    const y = Math.floor(v0);
+    return [x, y, Math.ceil(u0 + fw) - x, Math.ceil(v0 + fh) - y];
+  };
   return {
-    top: [W(u + d), H(v), W(w), H(d)],
-    bottom: [W(u + d + w), H(v), W(w), H(d)],
-    east: [W(u), H(v + d), W(d), H(h)],
-    west: [W(u + d + 2 * w), H(v + d), W(d), H(h)],
-    north: [W(u + d), H(v + d), W(w), H(h)],
-    south: [W(u + d + w + d), H(v + d), W(w), H(h)],
+    top: R(u + d, v, w, d),
+    bottom: R(u + d + w, v, w, d),
+    east: R(u, v + d, d, h),
+    west: R(u + d + w, v + d, d, h),
+    north: R(u + d, v + d, w, h),
+    south: R(u + d + w + d, v + d, w, h),
   };
 }
 
 function armorAtlas() {
   const c = new Canvas(64, 64);
-  const paint = (rect, base, light, dark) => {
+  const px = (x, y, col) => c.set(x, y, col);
+
+  // Fill one face, then add a crisp 1px dark seam (OUTLINE on the big faces,
+  // the face's own dark tone on 2px slivers so they keep their base colour)
+  // plus a 1px light bevel on the top/left. Returns the usable interior box.
+  const face = (rect, base, light, dark) => {
+    const [x, y, w, h] = rect;
+    if (w < 1 || h < 1) return null;
+    c.rect(x, y, w, h, base);
+    const seam = w >= 3 && h >= 4 ? OUTLINE : dark;
+    if (h >= 2) {
+      for (let xx = x; xx < x + w; xx++) {
+        px(xx, y, light);
+        px(xx, y + h - 1, seam);
+      }
+    }
+    if (w >= 2) {
+      for (let yy = y; yy < y + h; yy++) {
+        px(x, yy, light);
+        px(x + w - 1, yy, seam);
+      }
+    }
+    const ix = w >= 3 ? x + 1 : x;
+    const iy = h >= 3 ? y + 1 : y;
+    const iw = w >= 3 ? w - 2 : w;
+    const ih = h >= 3 ? h - 2 : h;
+    return { x, y, w, h, ix, iy, iw, ih };
+  };
+
+  // --- body cubes (crown / upper / mid): tone varies so the stack reads ---
+  const bodyFace = (rect, tone, name) => {
+    const a = face(rect, mul(TAN, tone), mul(TAN_L, tone), mul(TAN_D, tone));
+    if (!a) return;
+    if (name === "top" || name === "bottom") {
+      // padded panel: a broken stitched cross seam
+      if (a.iw >= 4) {
+        for (let xx = a.ix + 1; xx < a.ix + a.iw - 1; xx += 2) px(xx, a.iy + (a.ih >> 1), mul(TAN_D, tone));
+      }
+      return;
+    }
+    // horizontal teal energy stripe near the bottom of every side face
+    if (a.iw >= 1 && a.ih >= 1 && rect[3] >= 3) {
+      const sy = a.iy + a.ih - 1;
+      for (let xx = a.ix; xx < a.ix + a.iw; xx++) {
+        const edge = a.iw < 3 || xx === a.ix || xx === a.ix + a.iw - 1;
+        px(xx, sy, edge ? CYAN_D : CYAN);
+      }
+      if (a.iw >= 3) px(a.ix + (a.iw >> 1), sy, CYAN_CORE);
+    }
+    // stitch marks on the row above the stripe
+    if (a.ih >= 2 && a.iw >= 3) {
+      for (let xx = a.ix + 1; xx < a.ix + a.iw - 1; xx += 2) px(xx, a.iy, mul(TAN_DD, tone));
+    }
+  };
+
+  // --- base: dark leather belt with brass corner rivets ---
+  const baseFace = (rect, name) => {
+    const a = face(rect, LEATHER_D, TAN_D, LEATHER_DD);
+    if (!a) return;
+    if (name === "north" || name === "south") {
+      if (rect[2] >= 6) {
+        px(a.x + 1, a.y, BRASS);
+        px(a.x + a.w - 2, a.y, BRASS);
+      }
+    }
+  };
+
+  // --- flap: bright tan flap, brass buckle + steel rivets on both long faces ---
+  const flapFace = (rect, name) => {
+    const a = face(rect, TAN_L, TAN_LL, TAN_D);
+    if (!a) return;
+    if (name !== "north" && name !== "south") return;
+    const [x, y, w, h] = rect;
+    if (w < 6 || h < 2) return;
+    const bx = x + (w >> 1);
+    px(bx - 1, y, BRASS);
+    px(bx, y, BRASS_L);
+    px(bx - 1, y + 1, BRASS_D);
+    px(bx, y + 1, BRASS_D);
+    px(bx - 2, y, STEEL_L);
+    px(bx + 1, y, STEEL_D);
+  };
+
+  // --- pocket: outlined padded panel with a highlight + vertical zip ---
+  const pocketFace = (rect, name) => {
+    const a = face(rect, TAN, TAN_LL, TAN_D);
+    if (!a) return;
+    if (name === "north" || name === "south") {
+      if (a.iw >= 2 && a.ih >= 2) {
+        px(a.ix, a.iy, TAN_LL);
+        px(a.ix + 1, a.iy, STEEL_L);
+        px(a.ix, a.iy + 1, TAN_D);
+        px(a.ix + 1, a.iy + 1, STEEL_D);
+      }
+      return;
+    }
+    // side sliver: stitches down the edge
+    if (a.w === 1) {
+      for (let yy = a.y + 1; yy < a.y + a.h - 1; yy += 2) px(a.x, yy, STRAP);
+    }
+  };
+
+  // --- strap: near-black leather with a brass stud ---
+  const strapFace = (rect) => {
+    const a = face(rect, STRAP, mul(STRAP, 1.6), LEATHER_DD);
+    if (!a || a.w !== 1) return;
+    for (let yy = a.y + 1; yy < a.y + a.h - 1; yy += 2) px(a.x, yy, LEATHER_D);
+    px(a.x, a.y + (a.h >> 1), BRASS);
+  };
+
+  // --- jets: brushed steel nozzle, glowing teal mouth underneath ---
+  const metalFace = (rect, name) => {
     const [x, y, w, h] = rect;
     if (w < 1 || h < 1) return;
-    c.panel(x, y, w, h, base, light, dark);
+    if (name === "bottom") {
+      px(x, y, CYAN_CORE);
+      if (w > 1) px(x + 1, y, CYAN);
+      if (h > 1) px(x, y + 1, CYAN);
+      if (w > 1 && h > 1) px(x + 1, y + 1, CYAN_D);
+      return;
+    }
+    const a = face(rect, STEEL, STEEL_L, STEEL_DD);
+    if (!a) return;
+    // nozzle band around the rim
+    if (a.w >= 2 && a.h >= 2) {
+      px(a.x + a.w - 1, a.y, STEEL_D);
+      px(a.x, a.y + a.h - 1, STEEL_D);
+    }
   };
+
+  // --- thruster bell: hot cyan core, deep teal rims ---
+  const glowFace = (rect, name) => {
+    const [x, y, w, h] = rect;
+    if (w < 1 || h < 1) return;
+    const col = name === "top" || name === "bottom" ? CYAN_CORE : name === "east" || name === "south" ? CYAN_D : CYAN;
+    c.rect(x, y, w, h, col);
+  };
+
+  const TONE = { crown: 1.14, upper: 1.04, mid: 0.93 };
   for (const cube of CUBES) {
     const faces = faceRects(cube.size, cube.uv);
-    switch (cube.style) {
-      case "body":
-        for (const [name, rect] of Object.entries(faces)) {
-          paint(rect, TAN, TAN_L, TAN_D);
-          // horizontal stitching across the side faces
-          if (name === "east" || name === "west") {
-            const [x, y, w, h] = rect;
-            for (let xx = x + 1; xx < x + w - 1; xx += 2) c.set(xx, y + Math.floor(h / 2), TAN_D);
-          }
-        }
-        break;
-      case "base":
-        for (const rect of Object.values(faces)) paint(rect, LEATHER_D, TAN_D, LEATHER_DD);
-        break;
-      case "flap": {
-        for (const [name, rect] of Object.entries(faces)) {
-          paint(rect, TAN_L, TAN_L, TAN_D);
-          if (name === "north") {
-            const [x, y, w, h] = rect;
-            const bx = x + Math.floor(w / 2) - 1;
-            c.rect(bx, y + Math.floor(h / 2) - 1, 2, 2, BRASS);
-          }
-        }
-        break;
+    for (const [name, rect] of Object.entries(faces)) {
+      switch (cube.style) {
+        case "body":
+          bodyFace(rect, TONE[cube.name] ?? 1, name);
+          break;
+        case "base":
+          baseFace(rect, name);
+          break;
+        case "flap":
+          flapFace(rect, name);
+          break;
+        case "pocket":
+          pocketFace(rect, name);
+          break;
+        case "strap":
+          strapFace(rect);
+          break;
+        case "metal":
+          metalFace(rect, name);
+          break;
+        case "glow":
+          glowFace(rect, name);
+          break;
+        default:
+          break;
       }
-      case "pocket": {
-        for (const [name, rect] of Object.entries(faces)) {
-          paint(rect, TAN, TAN_L, TAN_D);
-          if (name === "north") {
-            const [x, y, w, h] = rect;
-            const mx = x + Math.floor(w / 2);
-            for (let yy = y + 1; yy < y + h - 1; yy++) c.set(mx, yy, yy % 2 ? STEEL_L : STEEL_D);
-          }
-        }
-        break;
-      }
-      case "strap":
-        for (const rect of Object.values(faces)) paint(rect, STRAP, STRAP, LEATHER_DD);
-        break;
-      case "metal":
-        for (const [name, rect] of Object.entries(faces)) {
-          paint(rect, STEEL, STEEL_L, STEEL_D);
-          const [x, y, w, h] = rect;
-          // nozzle banding
-          if (name === "east" || name === "west" || name === "north" || name === "south") {
-            for (let xx = x; xx < x + w; xx++) {
-              c.set(xx, y + 1, STEEL_L);
-              c.set(xx, y + h - 2, STEEL_D);
-            }
-          }
-        }
-        break;
-      case "glow":
-        for (const rect of Object.values(faces)) paint(rect, CYAN, CYAN_CORE, CYAN_D);
-        break;
-      default:
-        break;
     }
   }
   return c;

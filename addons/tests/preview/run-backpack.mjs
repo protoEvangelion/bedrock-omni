@@ -566,14 +566,32 @@ await step("D8: cancelling the rules screens closes everything", async () => {
 });
 
 // ============================================================ E. groups
-await step("E1: rules grid is reachable from a group cog and its preset picker lists Ore once (no Gems/Ores)", async () => {
+await step("E1: rules grid slot 63 is intentionally empty: clicking it just redraws the rules grid", async () => {
   await formView("Ore");
   assert.equal(chestAt(62).name, "Ore *");
   assert.equal(chestAt(69).name, "Rules - Ore");
   await clickSlot(69);
   assert.equal(title(), "Rules - Ore (1/2) - tap = remove");
-  await clickSlot(63); // Change preset tab
-  assert.equal(title(), "Base rule - Ore");
+  assert.equal(chestAt(63).icon, null, "slot 63 carries no icon (preset button removed)");
+  assert.equal(plain(chestAt(63).name).trim(), "", "slot 63 carries no label");
+  assert.equal(chestAt(63).lore.length, 0, "slot 63 carries no lore");
+  await clickSlot(63);
+  assert.equal(title(), "Rules - Ore (1/2) - tap = remove", "empty slot 63 only redraws the grid");
+  assert.ok(!buttonTexts().some((t) => /preset/i.test(t)), JSON.stringify(buttonTexts()));
+  assert.equal((snap().backpack.cfg ?? require_cfg()).groups[1].preset, "ore", "preset untouched");
+});
+
+await step("E1b: the base-rule picker (reachable only from an All items group) lists Ore once (no Gems/Ores)", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = JSON.parse(JSON.stringify(require_cfg()));
+  cfg.groups.push({ name: "Everything", preset: "all" });
+  setCfg(cfg);
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Everything" });
+  await clickSlot(69);
+  assert.equal(title(), "Rules - Everything");
+  await click("Change base rule", true);
+  assert.equal(title(), "Base rule - Everything");
   assert.deepEqual(buttonTexts(), ["Wood", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks", "All items", "Back"]);
   assert.equal(buttonTexts().filter((x) => x === "Ore").length, 1, "Ore listed once");
   assert.ok(!buttonTexts().some((x) => /gems|ores/i.test(x)), JSON.stringify(buttonTexts()));
@@ -1045,7 +1063,8 @@ await step("I2: rules grid is a 76 chest form: 60 slots (12 wide) + tabs + 5 con
   assert.equal(chestAt(60).name, "Back");
   assert.equal(chestAt(61).name, "Add item");
   assert.equal(chestAt(62).name, "Search");
-  assert.equal(chestAt(63).name, "Change preset");
+  assert.equal(chestAt(63).icon, null, "slot 63 is empty (no preset button)");
+  assert.equal(plain(chestAt(63).name).trim(), "");
   assert.equal(chestAt(70).name, " ", "no prev on page 1");
   assert.equal(chestAt(71).name, "Search");
   assert.equal(chestAt(72).name, " ", "no restore when nothing is excluded");
@@ -1280,20 +1299,26 @@ await step("I13: Restore removed brings back every excluded preset item and disa
   assert.equal(chestAt(72).name, " ", "restore disappears when nothing is excluded");
 });
 
-await step("I14: filling from a preset with no hand edits applies immediately", async () => {
-  await formView("Misc");
+await step("I14: an All items group's Change base rule applies a preset immediately when there are no hand edits", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = JSON.parse(JSON.stringify(require_cfg()));
+  cfg.groups.push({ name: "Everything", preset: "all" });
+  setCfg(cfg);
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Everything" });
   await clickSlot(69);
-  assert.equal(title(), "Rules - Misc (1/3) - tap = remove");
-  await clickSlot(63); // Change preset tab
-  assert.equal(title(), "Base rule - Misc");
+  assert.equal(title(), "Rules - Everything");
+  await click("Change base rule", true);
+  assert.equal(title(), "Base rule - Everything");
   await click("Build / Redstone", true);
-  assert.equal(title(), "Rules - Misc (1/1) - tap = remove");
-  assert.equal(snap().backpack.cfg.groups[4].preset, "build");
-  assert.equal(memberIds("Misc").length, 35);
+  const gi = snap().backpack.cfg.groups.length - 1;
+  assert.equal(snap().backpack.cfg.groups[gi].preset, "build");
+  assert.equal(title(), "Rules - Everything (1/1) - tap = remove");
+  assert.equal(memberIds("Everything").length, 35);
   assert.ok(msgs().some((m) => m.includes("now collects")), JSON.stringify(msgs().slice(-3)));
 });
 
-await step("I15: a preset fill with hand edits asks first; keep changes nothing, replace clears them", async () => {
+await step("I15: no preset picker opens from a group's rules grid (slot 63 is dead) and edits survive tapping it", async () => {
   await formView("Wood");
   await clickSlot(69);
   await click("Barrel"); // one removal on record
@@ -1303,27 +1328,14 @@ await step("I15: a preset fill with hand edits asks first; keep changes nothing,
   await clickSlot(0); // add poppy
   await clickSlot(60); // back to the rules grid
   assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
-  await clickSlot(63); // Change preset
-  assert.equal(title(), "Base rule - Wood");
-  await click("Ore", true);
-  assert.equal(title(), "Replace Wood's list?");
-  assert.ok(form().body.includes("1 added item") && form().body.includes("1 removal"), form().body);
-  assert.deepEqual(buttonTexts(), ["Replace list", "Keep current list"]);
-  await click("Keep current list", true);
-  let s = snap();
+  await clickSlot(63); // dead preset slot
+  assert.equal(title(), "Rules - Wood (1/3) - tap = remove", "still the rules grid, no preset picker");
+  assert.ok(!String(title()).startsWith("Base rule"), title());
+  const s = snap();
   assert.equal((s.backpack.cfg ?? require_cfg()).groups[0].preset, "wood", "preset unchanged");
   assert.deepEqual(s.backpack.rules[0].r, ["minecraft:barrel"], "removal kept");
   assert.deepEqual(s.backpack.rules[0].a, ["minecraft:poppy"], "added item kept");
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
-  // now go back and confirm the replace
-  await clickSlot(63);
-  await click("Ore", true);
-  await click("Replace list", true);
-  s = snap();
-  assert.equal(s.backpack.cfg.groups[0].preset, "ore");
-  assert.deepEqual(s.backpack.rules[0], { a: [], r: [] }, "edits cleared after confirming");
-  assert.equal(title(), "Rules - Wood (1/2) - tap = remove");
-  assert.equal(memberIds("Wood").length, CATALOG.filter((id) => matchPreset(id, "ore")).length);
+  assert.equal(s.errors.length, 0, JSON.stringify(s.errors));
 });
 
 await step("I16: an 'All items' group collects anything and explains it has no list", async () => {
@@ -1390,21 +1402,19 @@ await step("I18: legacy group.items field migrates into the delta store", async 
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
 });
 
-await step("I19: replacing a preset ejects stored stacks no group collects any more", async () => {
+await step("I19: the dead preset slot never replaces the preset or ejects stored stacks", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Wood" });
   await clickSlot(69);
   assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
-  await clickSlot(63); // Change preset
-  await click("Ore", true);
-  assert.equal(title(), "Rules - Wood (1/2) - tap = remove");
+  for (let i = 0; i < 3; i++) await clickSlot(63);
+  assert.equal(title(), "Rules - Wood (1/3) - tap = remove", "grid just redraws");
   const s = snap();
-  assert.equal(s.backpack.items["minecraft:oak_log"], undefined, "oak logs are no longer collected by any group");
-  const invOak = s.player.inventory.filter((i) => i.id === "minecraft:oak_log").reduce((n, i) => n + i.amount, 0);
-  assert.equal(invOak, 200, "200 oak logs ejected to the inventory");
-  assert.equal(s.backpack.items["minecraft:diamond"], 5, "gems are still collected by Ore and stay stored");
-  assert.ok(msgs().some((m) => m.includes("Ejected")), JSON.stringify(msgs().slice(-3)));
+  assert.equal(require_cfg().groups[0].preset, "wood", "preset still wood");
+  assert.equal(s.backpack.items["minecraft:oak_log"], 200, "oak logs stay stored");
+  assert.equal(s.backpack.items["minecraft:diamond"], 5, "diamonds stay stored");
+  assert.ok(!msgs().some((m) => m.includes("Ejected")), JSON.stringify(msgs().slice(-3)));
 });
 
 // ============================================================ J. search

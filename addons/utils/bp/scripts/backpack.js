@@ -54,7 +54,7 @@ const TAB_ICONS = {
   ore: "minecraft:diamond_ore",
   food: "minecraft:bread",
   misc: "minecraft:rotten_flesh",
-  build: "minecraft:bricks",
+  build: "minecraft:hopper",
   tools: "minecraft:iron_pickaxe",
   blocks: "minecraft:stone",
 };
@@ -956,7 +956,7 @@ function storeFromInventory(player, index) {
 // Rules screens: native chest-form grids (same 76 layout as the backpack)
 //
 // Rules grid: slots 0..59 = one icon per item the group collects, tabs 60..69
-// = Back / Add / Search / Change preset, controls 70..74 = prev, Search,
+// = Back / Add / Search (63 is intentionally empty), controls 70..74 = prev, Search,
 // Restore (N), page, next. Tapping an item removes it from the group; Add
 // opens the catalogue picker (slots 0..59, 60 per page, Search + Clear, Back
 // tab). A removed preset item records an exclusion (restorable) and stored
@@ -966,7 +966,6 @@ function storeFromInventory(player, index) {
 const TAB_BACK = 60;
 const TAB_ADD = 61;
 const TAB_SEARCH = 62;
-const TAB_PRESET = 63;
 const RULES_SLOT_SEARCH = 71;
 const RULES_SLOT_RESTORE = 72;
 const PICKER_SLOT_SEARCH = 71;
@@ -1098,7 +1097,6 @@ async function rulesGrid(player, gi, pageArg) {
   form.slot(TAB_BACK, { name: "Back", lore: ["\u00a77Back to backpack"], texture: ICON_BACK });
   form.slot(TAB_ADD, { name: "Add item", lore: ["\u00a77Pick items from the catalogue"], texture: iconFor("minecraft:emerald") });
   form.slot(TAB_SEARCH, { name: q ? "Search*" : "Search", lore: ["\u00a77Filter by name or id"], texture: ICON_SEARCH });
-  form.slot(TAB_PRESET, { name: "Change preset", lore: ["\u00a77Replace the list with a preset"], texture: iconFor("minecraft:writable_book") });
   form.button(SLOT_PREV, page > 0 ? "<<" : " ");
   form.button(RULES_SLOT_SEARCH, q ? "Search*" : "Search");
   form.button(RULES_SLOT_RESTORE, rules.r.length ? `Restore (${rules.r.length})` : " ");
@@ -1118,7 +1116,6 @@ async function rulesGrid(player, gi, pageArg) {
     setPickQuery(player, gi, "");
     return rulesPicker(player, gi, 0, page);
   }
-  if (sel === TAB_PRESET) return presetPicker(player, gi);
   if (sel === TAB_SEARCH || sel === RULES_SLOT_SEARCH) {
     const next = await askSearch(player, `Search rules - ${group.name}`, "e.g. log, diamond", q);
     if (next !== undefined) setRuleQuery(player, gi, next);

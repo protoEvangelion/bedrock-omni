@@ -162,8 +162,8 @@ function facesOf(cube) {
     { pts: [[x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [x0, y0, z0]], uv: rect(u + sd + sw, v + sd, sd, sh), n: [-1, 0, 0] },
     { pts: [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], uv: rect(u + sd, v, sw, sd), n: [0, 1, 0] },
     { pts: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], uv: rect(u + sd + sw, v, sw, sd), n: [0, -1, 0] },
-    { pts: [[x0, y1, z1], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1]], uv: rect(u + sd, v + sd, sw, sh), n: [0, 0, 1] },
-    { pts: [[x1, y1, z0], [x1, y0, z0], [x0, y0, z0], [x0, y1, z0]], uv: rect(u + sd + sw + sd, v + sd, sw, sh), n: [0, 0, -1] },
+    { pts: [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [x0, y0, z1]], uv: rect(u + sd, v + sd, sw, sh), n: [0, 0, 1] },
+    { pts: [[x1, y1, z0], [x0, y1, z0], [x0, y0, z0], [x1, y0, z0]], uv: rect(u + sd + sw + sd, v + sd, sw, sh), n: [0, 0, -1] },
   ];
 }
 
