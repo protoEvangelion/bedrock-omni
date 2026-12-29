@@ -107,6 +107,7 @@ node tests/preview/server.mjs
 
 node tests/preview/run-preview.mjs   # phase 1 UI flows (20 tests)
 node tests/preview/run-world.mjs     # phase 2 world + raycast flows (16 tests)
+node tests/preview/run-backpack.mjs  # backpack end-to-end flows (52 tests)
 ```
 
 Not part of production server; localhost only, no game client involved.

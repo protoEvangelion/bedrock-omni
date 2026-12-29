@@ -1,7 +1,7 @@
 import { EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
-import { applyPickup, defaultConfig, inGroup, presetLabel, prettyId } from "./boxdata.js";
+import { applyPickup, defaultConfig, groupOf, inGroup, presetLabel, prettyId } from "./boxdata.js";
 
 // ---------------------------------------------------------------------------
 // Aether Backpack
@@ -34,7 +34,16 @@ function getCounts(player) {
     const raw = player.getDynamicProperty(ITEMS);
     if (typeof raw === "string" && raw.length > 1) {
       const obj = JSON.parse(raw);
-      if (obj && typeof obj === "object") return obj;
+      if (obj && typeof obj === "object") {
+        // legacy / hand-edited data can hold strings, zeros or negatives;
+        // keep only finite positive whole counts so totals stay numeric
+        const out = {};
+        for (const [id, n] of Object.entries(obj)) {
+          const v = Math.floor(Number(n));
+          if (id && Number.isFinite(v) && v > 0) out[id] = v;
+        }
+        return out;
+      }
     }
   } catch {
     /* ignore */
@@ -64,6 +73,12 @@ function getCfg(player) {
     if (typeof raw === "string") {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.groups)) {
+        // older saves may predate a field (ignore / max); normalise so the
+        // menus and the pickup rule never read undefined
+        parsed.collector = parsed.collector !== false;
+        parsed.deleteUnmatched = !!parsed.deleteUnmatched;
+        parsed.ignore = Array.isArray(parsed.ignore) ? parsed.ignore.filter((x) => typeof x === "string") : [];
+        parsed.max = parsed.max && typeof parsed.max === "object" ? parsed.max : {};
         for (const g of parsed.groups) {
           if (g.preset === "mobdrops" || g.name === "Mob drops") {
             g.preset = "misc";
@@ -229,12 +244,12 @@ async function groupsMenu(player) {
     if (pres.canceled || pres.selection >= cfg.groups.length) return settingsMenu(player);
     const g = cfg.groups[pres.selection];
     g.items = Array.isArray(g.items) ? g.items : [];
-    if (!g.items.includes(held.typeId)) {
+    if (inGroup(held.typeId, g)) {
+      player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already in \u00a7f${g.name}`);
+    } else {
       g.items.push(held.typeId);
       saveCfg(player, cfg);
       player.sendMessage(`\u00a7aAdded \u00a7f${prettyId(held.typeId)}\u00a7a to group \u00a7f${g.name}`);
-    } else {
-      player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already in \u00a7f${g.name}`);
     }
     return settingsMenu(player);
   }
@@ -251,6 +266,10 @@ async function groupsMenu(player) {
       cfg.groups.push({ name, preset, items: [] });
       saveCfg(player, cfg);
       player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
+    } else if (!name) {
+      player.sendMessage("\u00a7eGroup name is required");
+    } else {
+      player.sendMessage(`\u00a7eA group named "${name}" already exists`);
     }
   }
   return settingsMenu(player);
@@ -277,6 +296,10 @@ async function settingsMenu(player) {
       player.sendMessage("\u00a7eHold the item you want to ignore first");
       return settingsMenu(player);
     }
+    if (held.typeId === IDS.backpack) {
+      player.sendMessage("\u00a7eThe backpack itself cannot be ignored");
+      return settingsMenu(player);
+    }
     if (!cfg.ignore.includes(held.typeId)) {
       cfg.ignore.push(held.typeId);
       saveCfg(player, cfg);
@@ -292,6 +315,10 @@ async function settingsMenu(player) {
       player.sendMessage("\u00a7eHold the item you want to cap first");
       return settingsMenu(player);
     }
+    if (held.typeId === IDS.backpack) {
+      player.sendMessage("\u00a7eThe backpack itself cannot be capped");
+      return settingsMenu(player);
+    }
     const modal = new ModalFormData()
       .title(`Max: ${prettyId(held.typeId)}`)
       .textField("Max kept in the backpack (blank = no limit)", "e.g. 256", String(cfg.max?.[held.typeId] ?? ""));
@@ -299,9 +326,18 @@ async function settingsMenu(player) {
     if (!mres.canceled) {
       const raw = String((mres.formValues ?? [""])[0] ?? "").trim();
       cfg.max = cfg.max ?? {};
-      if (raw === "") delete cfg.max[held.typeId];
-      else if (/^\d+$/.test(raw)) cfg.max[held.typeId] = Number(raw);
-      saveCfg(player, cfg);
+      if (raw === "") {
+        delete cfg.max[held.typeId];
+        saveCfg(player, cfg);
+        player.sendMessage(`\u00a7bNo cap for \u00a7f${prettyId(held.typeId)}`);
+      } else if (/^\d+$/.test(raw) && Number(raw) > 0) {
+        cfg.max[held.typeId] = Number(raw);
+        saveCfg(player, cfg);
+        player.sendMessage(`\u00a7bKeeping at most \u00a7f${cfg.max[held.typeId]}\u00a7b ${prettyId(held.typeId)}`);
+      } else {
+        // a 0 or garbage cap would silently delete every pickup of that item
+        player.sendMessage("\u00a7cEnter a whole number of 1 or more, or leave blank for no limit");
+      }
     }
     return settingsMenu(player);
   }
@@ -386,6 +422,16 @@ function onPickup(event) {
           const c = getCounts(player);
           c[typeId] = (c[typeId] ?? 0) + store;
           saveCounts(player, c);
+        }
+        // over-cap overflow is destroyed silently otherwise - tell the player
+        if (destroy > 0 && groupOf(typeId, cfg)) {
+          try {
+            player.sendMessage(
+              `\u00a7eBackpack cap reached for \u00a7f${prettyId(typeId)}\u00a7e: \u00a7f${destroy}\u00a7e discarded (cap \u00a7f${cfg.max?.[typeId] ?? 0}\u00a7e)`,
+            );
+          } catch {
+            /* ignore */
+          }
         }
       } catch (err) {
         try {
