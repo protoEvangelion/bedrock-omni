@@ -154,8 +154,8 @@ await step("3d: sneak + interact on a block with empty hand opens the backpack",
   const r = await act({ type: "interact_block", x: 0, y: 99, z: 2, sneak: true });
   assert.ok(r.ok, r.error);
   const f = form();
-  assert.equal(f?.kind, "custom");
-  assert.equal(f?.title, "Backpack");
+  assert.equal(f?.kind, "action");
+  assert.ok(String(f?.title).includes("Backpack"), f?.title);
 });
 
 await step("3d: picking up the dropped entity named by the view intercepts it", async () => {

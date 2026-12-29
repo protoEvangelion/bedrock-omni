@@ -52,15 +52,17 @@ const GRID_COLS = 3;
 
 // Contents view: a 54 slot chest form (45 item slots + one row of controls) -
 // utils/rp/ui turns the form into a real chest screen, see chestform.js.
-const CHEST_SLOTS = 66;
+const CHEST_SLOTS = 76;
 const CHEST_PAGE = 60; // item slots per page (12 wide x 5 rows)
-const SLOT_PREV = 60;
-const SLOT_GROUPS = 61;
-const SLOT_SORT = 62;
-const SLOT_SEARCH = 63;
-const SLOT_PAGE = 64;
-const SLOT_NEXT = 65;
-const SLOT_BACK = SLOT_GROUPS;
+const SIDEBAR_START = 60; // 9 group buttons (60..68) + Settings (69)
+const SLOT_SETTINGS = 69;
+const SLOT_PREV = 70;
+const SLOT_SORT = 71;
+const SLOT_SEARCH = 72;
+const SLOT_PAGE = 73;
+const SLOT_NEXT = 74;
+const SLOT_GROUPS = -1;
+const SLOT_BACK = -1;
 const ICON_ARROW = "textures/items/arrow";
 // resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
 const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
@@ -713,9 +715,13 @@ async function contentsChest(player) {
       stack: n > 99 ? 99 : n,
     });
   });
-  // control row: 6 text buttons drawn as real buttons by the 66 layout
+  // sidebar: one button per view (all items + groups) then Settings
+  const views = ["all", ...cfg.groups.map((g) => g.name)];
+  const viewLabels = ["All items", ...cfg.groups.map((g) => g.name)];
+  views.forEach((v, i) => form.button(SIDEBAR_START + i, `${viewLabels[i]}${view === v ? " *" : ""}`));
+  form.button(SLOT_SETTINGS, "Settings");
+  // control row: 5 text buttons drawn as real buttons by the 76 layout
   form.button(SLOT_PREV, page > 0 ? "<<" : " ");
-  form.button(SLOT_GROUPS, "Groups");
   form.button(SLOT_SORT, "Sort");
   form.button(SLOT_SEARCH, q ? "Search*" : "Search");
   form.button(SLOT_PAGE, `${page + 1}/${pages}`);
@@ -725,6 +731,15 @@ async function contentsChest(player) {
   const res = await form.show(player);
   if (res.canceled) return;
   const sel = res.selection;
+  if (sel >= SIDEBAR_START && sel <= SLOT_SETTINGS) {
+    if (sel === SLOT_SETTINGS) return settingsMenu(player);
+    const v = ["all", ...cfg.groups.map((g) => g.name)][sel - SIDEBAR_START];
+    if (!v) return contentsChest(player);
+    setView(player, v);
+    setQuery(player, "");
+    setPage(player, 0);
+    return contentsChest(player);
+  }
   if (sel === SLOT_PREV && page > 0) {
     setPage(player, page - 1);
     return contentsChest(player);
@@ -733,7 +748,6 @@ async function contentsChest(player) {
     setPage(player, page + 1);
     return contentsChest(player);
   }
-  if (sel === SLOT_GROUPS) return groupMenu(player);
   if (sel === SLOT_SORT) {
     const cur = SORTS.findIndex((s) => s.id === sort.id);
     player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
@@ -1444,7 +1458,7 @@ async function settingsMenu(player) {
     .button(`Groups (${cfg.groups.length})`)
     .button("Back");
   const res = await form.show(player);
-  if (res.canceled || res.selection === 5) return groupMenu(player);
+  if (res.canceled || res.selection === 5) return pageMenu(player);
   if (res.selection === 0) cfg.collector = !cfg.collector;
   if (res.selection === 1) cfg.deleteUnmatched = !cfg.deleteUnmatched;
   if (res.selection === 2) {
@@ -1547,7 +1561,7 @@ async function groupMenu(player) {
 
 function openBackpackMenu(player) {
   system.run(() => {
-    groupMenu(player).catch((err) => {
+    pageMenu(player).catch((err) => {
       try {
         console.warn(`[backpack] menu failed: ${err}`);
       } catch {

@@ -13,12 +13,14 @@
 // LeGend077 (CC BY 4.0) - see docs/CREDITS.md.
 import { ActionFormData } from "@minecraft/server-ui";
 
-// 66 slots: 12 wide x 5 rows of item slots + a row of 6 text buttons (60..65).
+// 76 slots: 60 item slots (12 x 5), a 10 button sidebar (groups + Settings,
+// 60..69) and a 5 button control row (70..74). 66 = 60 slots + 6 buttons.
 // 54 (6 rows of 9) and 27 (3 rows of 9) are the stock chest layouts.
 const MARK = {
   27: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a72\u00a77\u00a7r",
   54: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a75\u00a74\u00a7r",
   66: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a76\u00a76\u00a7r",
+  76: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a77\u00a76\u00a7r",
 };
 
 const BLANK = "textures/ui/bp_blank.png";
@@ -77,7 +79,7 @@ export class ChestForm {
    * which the chest UI draws in the inventory and hotbar rows underneath.
    */
   inventory(player, { icon, name }) {
-    if (this.size !== 66) return this;
+    if (this.size < 66) return this;
     try {
       const container =
         player.getComponent("minecraft:inventory")?.container ?? player.getComponent("inventory")?.container;
