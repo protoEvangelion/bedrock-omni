@@ -17,6 +17,12 @@ const ITEMS = "ut_bp_items";
 const CFG = "ut_bp_cfg";
 const VIEW = "ut_bp_view";
 const PAGE = "ut_bp_page";
+const SORT = "ut_bp_sort";
+
+// Bedrock caps one string dynamic property at 32,767 bytes (UTF-8). Item ids
+// are ASCII so string length == byte length; keep a safety margin so a save
+// never throws and silently drops the whole backpack.
+const MAX_ITEMS_JSON = 30000;
 
 export function isWearingBackpack(player) {
   try {
@@ -53,9 +59,20 @@ function getCounts(player) {
 
 function saveCounts(player, counts) {
   try {
-    player.setDynamicProperty(ITEMS, JSON.stringify(counts));
-  } catch {
-    /* ignore */
+    const json = JSON.stringify(counts);
+    if (json.length > MAX_ITEMS_JSON) {
+      player?.sendMessage("\u00a7cBackpack storage is full - nothing was saved");
+      return false;
+    }
+    player.setDynamicProperty(ITEMS, json);
+    return true;
+  } catch (err) {
+    try {
+      player?.sendMessage(`\u00a7cCould not save the backpack: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return false;
   }
 }
 
@@ -123,6 +140,26 @@ function setPage(player, p) {
   player.setDynamicProperty(PAGE, Math.max(0, p));
 }
 
+const SORTS = [
+  { id: "name_asc", label: "Name A-Z" },
+  { id: "name_desc", label: "Name Z-A" },
+  { id: "count_desc", label: "Count high-low" },
+  { id: "count_asc", label: "Count low-high" },
+];
+
+function getSort(player) {
+  const id = player.getDynamicProperty(SORT);
+  return SORTS.find((s) => s.id === id) ?? SORTS[0];
+}
+
+function sortRows(rows, sortId) {
+  const byId = (a, b) => a[0].localeCompare(b[0]);
+  if (sortId === "name_desc") return rows.sort((a, b) => prettyId(b[0]).localeCompare(prettyId(a[0])) || byId(a, b));
+  if (sortId === "count_desc") return rows.sort((a, b) => b[1] - a[1] || byId(a, b));
+  if (sortId === "count_asc") return rows.sort((a, b) => a[1] - b[1] || byId(a, b));
+  return rows.sort((a, b) => prettyId(a[0]).localeCompare(prettyId(b[0])) || byId(a, b));
+}
+
 function matchesView(id, cfg, view) {
   if (view === "all") return true;
   const g = cfg.groups.find((x) => x.name === view);
@@ -138,25 +175,30 @@ function summary(player, cfg) {
     types++;
     total += n;
   }
-  return `${types} item types, ${total} items | view: ${getView(player) === "all" ? "All items" : getView(player)} | 27 slots per page`;
+  const caps = Object.keys(cfg.max ?? {}).length;
+  return `${types} item types, ${total} items${caps ? ` | ${caps} cap${caps === 1 ? "" : "s"}` : ""}`;
 }
 
 async function pageMenu(player) {
   const cfg = getCfg(player);
   const view = getView(player);
   const counts = getCounts(player);
-  const rows = Object.entries(counts)
-    .filter(([id, n]) => n > 0 && matchesView(id, cfg, view))
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const sort = getSort(player);
+  const rows = sortRows(
+    Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view)),
+    sort.id,
+  );
   const perPage = 27;
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
   let page = Math.min(getPage(player), pages - 1);
   setPage(player, page);
   const slice = rows.slice(page * perPage, (page + 1) * perPage);
 
+  const body = `${summary(player, cfg)}\nPage ${page + 1}/${pages}`;
   const form = new ActionFormData()
     .title(`Backpack - ${view === "all" ? "All items" : view}`)
-    .body(`${summary(player, cfg)}\nPage ${page + 1}/${pages}`);
+    .body(rows.length === 0 ? `${body}\n\u00a77No items yet - pick items up while wearing the backpack` : body);
+  form.button(`Sort: ${sort.label}`);
   for (const [id, n] of slice) form.button(`${prettyId(id)} x${n}`);
   if (page > 0) form.button("<< Previous page");
   if (page < pages - 1) form.button("Next page >>");
@@ -165,6 +207,13 @@ async function pageMenu(player) {
   const res = await form.show(player);
   if (res.canceled) return;
   let idx = res.selection;
+  if (idx === 0) {
+    const cur = SORTS.findIndex((s) => s.id === sort.id);
+    player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
+    setPage(player, 0);
+    return pageMenu(player);
+  }
+  idx -= 1;
   if (idx < slice.length) {
     withdraw(player, slice[idx][0]);
     return pageMenu(player);
@@ -398,6 +447,30 @@ function onPickup(event) {
     const typeId = stack.typeId;
     const store = decision.store;
     const destroy = decision.destroy;
+    // over the cap: pass the whole pickup to the player's inventory instead of
+    // destroying it (nothing is deleted unless deleteUnmatched says so)
+    if (destroy > 0 && groupOf(typeId, cfg)) {
+      try {
+        player.sendMessage(
+          `\u00a7eBackpack cap reached for \u00a7f${prettyId(typeId)}\u00a7e (cap \u00a7f${cfg.max?.[typeId] ?? 0}\u00a7e) - left in your inventory`,
+        );
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    // refuse to start a store that would not fit in the dynamic property
+    if (store > 0) {
+      const projected = { ...counts, [typeId]: (counts[typeId] ?? 0) + store };
+      if (JSON.stringify(projected).length > MAX_ITEMS_JSON) {
+        try {
+          player.sendMessage("\u00a7cBackpack storage is full - item left in your inventory");
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+    }
     event.cancel = true;
     system.run(() => {
       try {
@@ -422,16 +495,6 @@ function onPickup(event) {
           const c = getCounts(player);
           c[typeId] = (c[typeId] ?? 0) + store;
           saveCounts(player, c);
-        }
-        // over-cap overflow is destroyed silently otherwise - tell the player
-        if (destroy > 0 && groupOf(typeId, cfg)) {
-          try {
-            player.sendMessage(
-              `\u00a7eBackpack cap reached for \u00a7f${prettyId(typeId)}\u00a7e: \u00a7f${destroy}\u00a7e discarded (cap \u00a7f${cfg.max?.[typeId] ?? 0}\u00a7e)`,
-            );
-          } catch {
-            /* ignore */
-          }
         }
       } catch (err) {
         try {

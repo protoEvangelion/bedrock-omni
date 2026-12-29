@@ -190,7 +190,7 @@ await step("backpack: withdrawing a stack moves it to the inventory", async () =
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await clickAction(1); // Wood
-  await clickAction(0); // Oak Log x200
+  await clickAction(1); // Oak Log x200 (index 0 is the Sort button)
   const s = snap();
   assert.equal(s.backpack.items["minecraft:oak_log"], 136);
   const invOak = s.player.inventory.find((i) => i.id === "minecraft:oak_log");
@@ -206,7 +206,7 @@ await step("backpack: unstackable withdraw takes exactly one", async () => {
   const toolsIdx = f.buttons.findIndex((b) => b.text.startsWith("Tools"));
   await clickAction(toolsIdx);
   assert.equal(form().title, "Backpack - Tools");
-  await clickAction(0); // Shears x1
+  await clickAction(1); // Shears x1 (index 0 is the Sort button)
   const s = snap();
   assert.equal(s.backpack.items["minecraft:shears"], undefined);
   const invShears = s.player.inventory.find((i) => i.id === "minecraft:shears");
@@ -313,7 +313,7 @@ await step("backpack: ignore held item lets the item pass to inventory", async (
   assert.equal(r.cancel, false, "ignored poppy must pass through");
 });
 
-await step("backpack: max held item caps storage and deletes overflow", async () => {
+await step("backpack: max held item caps storage and leaves overflow in the inventory", async () => {
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
@@ -329,8 +329,9 @@ await step("backpack: max held item caps storage and deletes overflow", async ()
   await clickAction(f.buttons.findIndex((b) => b.text === "Back"));
   await act({ type: "form_cancel" });
   const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 10 });
-  assert.equal(r.cancel, true, "over-cap pickups are intercepted");
+  assert.equal(r.cancel, false, "over-cap pickups pass to the inventory (nothing is deleted)");
   assert.equal(snap().backpack.items["minecraft:diamond"], 5, "cap keeps 5");
+  assert.ok(snap().messages.some((m) => m.text.includes("cap reached")), JSON.stringify(snap().messages.slice(-2)));
 });
 
 await step("backpack: create custom group and add held item to it", async () => {
