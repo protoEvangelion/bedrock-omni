@@ -23,10 +23,13 @@
   world_*_packs.json, sets texturepack-required). Consoles (Xbox/PS/Switch) cannot join a dedicated
   server at all - only Realms or a world hosted by a player.
 - UI/UX/visual changes MUST be verified in the preview harness before shipping (design: docs/preview-harness-plan.md):
-  - Component tests: `node tests/preview/run-preview.mjs` (drives the real box.js/backpack.js UI flows via the bridge).
+  - Component tests: `node tests/preview/run-preview.mjs` (real box.js/backpack.js UI flows via the bridge)
+    and `node tests/preview/run-world.mjs` (phase 2: 3D world description, raycasts, 3D-driven events).
   - Browser preview: `node tests/preview/server.mjs` -> http://127.0.0.1:8790/ (real addon scripts on a mock
-    Bedrock runtime; click forms, fire world events, read the state snapshot; drive with Chrome/preview tools).
-  - Harness files: tests/preview/{preview-loader,preview-server,preview-ui,harness,server}.mjs + public/index.html.
+    Bedrock runtime; click forms, fire world events, read the state snapshot; the 3D panel renders the mock
+    world with three.js and lets you raycast/punch/interact; drive with Chrome/preview tools or CDP).
+  - Harness files: tests/preview/{preview-loader,preview-server,preview-ui,harness,server}.mjs +
+    public/{index.html,world.js,vendor/three.module.min.js}.
     Add missing API/events to preview-server.mjs / preview-ui.mjs when a flow isn't covered (small change);
-    if it needs a big change (3D world/entity renderer, console-specific rendering, JSON-UI), call that out
-    instead of guessing. Preview proves flow/icons/state, not Xbox rendering - say what still needs a console check.
+    if it needs a big change (console-specific rendering, JSON-UI), call that out instead of guessing.
+    Preview proves flow/icons/state, not Xbox rendering - say what still needs a console check.

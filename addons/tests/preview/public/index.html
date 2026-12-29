@@ -11,7 +11,14 @@
   header { padding: 10px 16px; background: #1b1f24; border-bottom: 1px solid #2c323a; display: flex; gap: 16px; align-items: baseline; }
   header h1 { font-size: 15px; margin: 0; font-weight: 600; }
   header span { color: #7f8a96; font-size: 12px; }
-  main { display: grid; grid-template-columns: 420px 1fr; gap: 16px; padding: 16px; align-items: start; }
+  main { display: grid; grid-template-columns: 400px minmax(420px, 1fr) 360px; gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 1400px) { main { grid-template-columns: 400px 1fr; } .worldcol { grid-column: 1 / -1; order: 3; } }
+  #viewport { position: relative; height: 420px; border-radius: 6px; overflow: hidden; border: 1px solid #2c323a; background: #8fb6e0; }
+  #worldCanvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #tooltip { position: absolute; left: 8px; bottom: 8px; background: rgba(12,16,20,0.78); color: #e6e6e6; font-size: 12px; padding: 4px 8px; border-radius: 4px; pointer-events: none; }
+  #aimInfo { font-size: 12px; }
+  .worldcol .row button { background: #263140; border: 1px solid #3b4c63; color: #d7e4f2; border-radius: 4px; padding: 6px 9px; font-size: 12px; cursor: pointer; }
+  .worldcol .row label { display: flex; gap: 4px; align-items: center; }
   section { background: #1b1f24; border: 1px solid #2c323a; border-radius: 8px; padding: 12px; }
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8d99a6; margin: 0 0 10px; }
   .hint { color: #7f8a96; font-size: 12px; margin: 0 0 10px; }
@@ -76,6 +83,19 @@
       </div>
     </section>
   </div>
+  <section class="worldcol">
+    <h2>3D world view (three.js)</h2>
+    <div id="viewport">
+      <canvas id="worldCanvas"></canvas>
+      <div id="tooltip">hover the scene</div>
+    </div>
+    <div class="row">
+      <button type="button" id="btnCam">Camera: Player</button>
+      <label><input type="checkbox" id="chkSneak"> Sneak</label>
+      <span class="muted" id="aimInfo">aim: -</span>
+    </div>
+    <p class="hint">Blocks + RP entity geometry from the mock world. LMB = punch/break, RMB or Shift+RMB = interact, drag in Orbit mode to rotate.</p>
+  </section>
   <section>
     <h2>Server-side state snapshot</h2>
     <pre id="state">{}</pre>
@@ -199,5 +219,6 @@ async function poll() {
 setInterval(poll, 350);
 poll();
 </script>
+<script type="module" src="/world.js"></script>
 </body>
 </html>

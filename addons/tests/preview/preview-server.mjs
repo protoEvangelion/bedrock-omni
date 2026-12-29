@@ -101,6 +101,92 @@ export const EquipmentSlot = {
   Offhand: "Offhand",
 };
 
+// ---------------------------------------------------------------- rays
+// Bedrock rotation {x: pitch (deg, +90 looks straight down), y: yaw (deg,
+// 0 = +Z south, 90 = -X west)} -> unit view vector in world space.
+export function rotToDir(rot) {
+  const yaw = ((rot?.y ?? 0) * Math.PI) / 180;
+  const pitch = ((rot?.x ?? 0) * Math.PI) / 180;
+  return {
+    x: -Math.sin(yaw) * Math.cos(pitch),
+    y: -Math.sin(pitch),
+    z: Math.cos(yaw) * Math.cos(pitch),
+  };
+}
+
+/** Voxel walk over state.blocks; returns the first non-air block hit. */
+export function raycastBlock(dim, origin, dir, maxDistance = 6) {
+  const step = 0.04;
+  let prev = null;
+  for (let t = 0; t <= maxDistance; t += step) {
+    const p = { x: origin.x + dir.x * t, y: origin.y + dir.y * t, z: origin.z + dir.z * t };
+    const cell = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+    const id = state.blocks.get(`${cell.x},${cell.y},${cell.z}`);
+    if (id && id !== "minecraft:air") {
+      let face = "down";
+      if (prev) {
+        const dx = prev.x - cell.x;
+        const dy = prev.y - cell.y;
+        const dz = prev.z - cell.z;
+        if (dx > 0) face = "west";
+        else if (dx < 0) face = "east";
+        else if (dy > 0) face = "down";
+        else if (dy < 0) face = "up";
+        else if (dz > 0) face = "north";
+        else if (dz < 0) face = "south";
+      }
+      const block = dim.getBlock(cell);
+      return {
+        block,
+        face,
+        faceLocation: { x: p.x - cell.x, y: p.y - cell.y, z: p.z - cell.z },
+        distance: t,
+      };
+    }
+    prev = cell;
+  }
+  return undefined;
+}
+
+function entityBox(ent) {
+  const b = ent.bounds ?? { width: 0.8, height: 0.9 };
+  const l = ent.location;
+  return {
+    min: { x: l.x - b.width / 2, y: l.y, z: l.z - b.width / 2 },
+    max: { x: l.x + b.width / 2, y: l.y + b.height, z: l.z + b.width / 2 },
+  };
+}
+
+function rayBox(origin, dir, box, maxDistance) {
+  let tmin = 0;
+  let tmax = maxDistance;
+  for (const axis of ["x", "y", "z"]) {
+    const d = dir[axis];
+    if (Math.abs(d) < 1e-9) {
+      if (origin[axis] < box.min[axis] || origin[axis] > box.max[axis]) return null;
+      continue;
+    }
+    let t1 = (box.min[axis] - origin[axis]) / d;
+    let t2 = (box.max[axis] - origin[axis]) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tmin = Math.max(tmin, t1);
+    tmax = Math.min(tmax, t2);
+    if (tmin > tmax) return null;
+  }
+  return tmin;
+}
+
+/** Ray vs entity AABBs, nearest first (players are not targets). */
+export function raycastEntities(origin, dir, maxDistance = 6) {
+  const hits = [];
+  for (const ent of state.entities) {
+    if (!ent.isValid) continue;
+    const t = rayBox(origin, dir, entityBox(ent), maxDistance);
+    if (t !== null) hits.push({ entity: ent, distance: t });
+  }
+  return hits.sort((a, b) => a.distance - b.distance);
+}
+
 class Block {
   constructor(dim, location, typeId) {
     this.dimension = dim;
@@ -132,6 +218,12 @@ function makeDimension(id) {
       state.entities.push(e);
       return e;
     },
+    spawnItem: (itemStack, loc) => {
+      const e = new MockEntity("minecraft:item", loc, { dimension: dim });
+      e.stack = itemStack;
+      state.entities.push(e);
+      return e;
+    },
     getEntities: () => state.entities,
     spawnParticle: (name, loc) => state.particles.push({ name, loc }),
     playSound: (name) => state.sounds.push({ name }),
@@ -148,11 +240,24 @@ export class MockEntity {
     this.dimension = options.dimension ?? makeDimension("minecraft:overworld");
     this.isValid = true;
     this.nameTag = options.nameTag ?? "";
+    this.rotation = options.rotation ?? { x: 0, y: 0 };
+    this.bounds = options.bounds ?? { width: 0.8, height: 0.9 };
     this.props = new Map();
     this.inventory = new Container(typeId === "utils:boxstore" ? 27 : 9);
   }
   getComponent(id) {
     if (id === "minecraft:inventory") return { container: this.inventory };
+    if (id === "minecraft:item" && this.stack) {
+      const ent = this;
+      return {
+        get itemStack() {
+          return ent.stack;
+        },
+        set itemStack(v) {
+          ent.stack = v;
+        },
+      };
+    }
     return undefined;
   }
   teleport(loc) {
@@ -177,9 +282,9 @@ export class MockPlayer {
     this.id = options.id ?? nextId("player");
     this.name = options.name ?? "Player";
     this.typeId = "minecraft:player";
-    this.location = { x: 0, y: 100, z: 0 };
+    this.location = { x: 0.5, y: 100, z: 0.5 };
     this.velocity = { x: 0, y: 0, z: 0 };
-    this.rotation = { x: 0, y: 0 };
+    this.rotation = { x: 31.9, y: 0 }; // aimed at the Storage Box
     this.isSneaking = false;
     this.isJumping = false;
     this.isSprinting = false;
@@ -235,21 +340,25 @@ export class MockPlayer {
     return "survival";
   }
   getViewDirection() {
-    return { x: 0, y: 0, z: 1 };
+    return rotToDir(this.rotation);
   }
   getRotation() {
     return { ...this.rotation };
   }
+  setRotation(rot) {
+    this.rotation = { x: Number(rot?.x ?? 0), y: Number(rot?.y ?? 0) };
+  }
+  teleport(loc) {
+    this.location = { ...loc };
+  }
   getHeadLocation() {
     return { x: this.location.x, y: this.location.y + 1.62, z: this.location.z };
   }
-  getBlockFromViewDirection() {
-    // a dirt block 2 in front of the player for placement / interact tests
-    const b = this.dimension.getBlock({ x: 0, y: 99, z: 2 });
-    return { block: b, face: "north", faceLocation: { x: 0.5, y: 0.5, z: 0.5 } };
+  getBlockFromViewDirection(options = {}) {
+    return raycastBlock(this.dimension, this.getHeadLocation(), this.getViewDirection(), options.maxDistance ?? 6);
   }
-  getEntitiesFromViewDirection() {
-    return [];
+  getEntitiesFromViewDirection(options = {}) {
+    return raycastEntities(this.getHeadLocation(), this.getViewDirection(), options.maxDistance ?? 6);
   }
   getVelocity() {
     return { ...this.velocity };
