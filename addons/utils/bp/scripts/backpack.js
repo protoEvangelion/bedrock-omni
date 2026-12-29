@@ -1,7 +1,14 @@
 import { EnchantmentTypes, EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
-import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
+import {
+  ActionFormData,
+  CustomForm,
+  ModalFormData,
+  ObservableBoolean,
+  ObservableString,
+} from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { CATALOG } from "./catalog.js";
+import { iconFor, FALLBACK as FALLBACK_ICON } from "./icons.js";
 import { applyPickup, defaultConfig, groupOf, inGroup, matchPreset, presetLabel, prettyId } from "./boxdata.js";
 
 // ---------------------------------------------------------------------------
@@ -40,6 +47,11 @@ const CONTENT_BUDGET = 90000;
 const PER_PAGE = 27;
 const MAX_PAGES = 10;
 const MAX_RULES = PER_PAGE * MAX_PAGES;
+const GRID_COLS = 3;
+// resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
+const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
+/** Transparent tile: text-only buttons keep an image slot so rows line up. */
+const BLANK_ICON = "textures/ui/bp_blank.png";
 
 export function isWearingBackpack(player) {
   try {
@@ -492,7 +504,214 @@ function summary(player, cfg) {
   return `${types} item types, ${total} items${caps ? ` | ${caps} cap${caps === 1 ? "" : "s"}` : ""}`;
 }
 
+// ---------------------------------------------------------------------------
+// Slot grid (data-driven CustomForm)
+//
+// 3 x 9 icon slots, one button per slot: icon only, item name + count on the
+// hover tooltip. Everything is bound to observables, so picking a slot
+// updates the screen in place instead of closing and reopening forms.
+// ---------------------------------------------------------------------------
+
+class SlotGrid {
+  constructor(player, title, topTitle, topSub) {
+    this.player = player;
+    this.formTitle = typeof title === "string" ? new ObservableString(title) : title;
+    this.form = new CustomForm(player, this.formTitle);
+    this.title = new ObservableString(topTitle ?? "");
+    this.sub = new ObservableString(topSub ?? "");
+    this.form.label(this.title);
+    this.form.label(this.sub);
+    this.topCells = [];
+    for (let i = 0; i < GRID_COLS; i++) this.topCells.push(this.makeCell());
+    this.form.multiButtonRow(this.topCells.map((c) => c.button));
+    this.cells = [];
+    for (let r = 0; r < PER_PAGE / GRID_COLS; r++) {
+      const row = [];
+      for (let c = 0; c < GRID_COLS; c++) row.push(this.makeCell());
+      this.cells.push(row);
+      this.form.multiButtonRow(row.map((cell) => cell.button));
+    }
+    this.navCells = [];
+    for (let i = 0; i < GRID_COLS; i++) this.navCells.push(this.makeCell());
+    this.form.multiButtonRow(this.navCells.map((c) => c.button));
+    this.footCells = [];
+    for (let i = 0; i < 2; i++) this.footCells.push(this.makeCell());
+    this.form.multiButtonRow(this.footCells.map((c) => c.button));
+    this.form.closeButton();
+  }
+
+  makeCell() {
+    const cell = {
+      label: new ObservableString(" "),
+      tooltip: new ObservableString(""),
+      visible: new ObservableBoolean(false),
+      src: new ObservableString(BLANK_ICON),
+      onClick: () => {},
+    };
+    cell.button = {
+      label: cell.label,
+      onClick: () => {
+        try {
+          cell.onClick();
+        } catch (err) {
+          try {
+            console.warn(`[backpack] slot click failed: ${err}`);
+          } catch {
+            /* ignore */
+          }
+        }
+      },
+      options: {
+        visible: cell.visible,
+        tooltip: cell.tooltip,
+        imageDetails: { imagePackId: ICON_PACK, imageSrc: cell.src },
+      },
+    };
+    return cell;
+  }
+
+  /** items: [{ tooltip, src, onClick }] - extra slots are hidden. */
+  setSlots(slots) {
+    let i = 0;
+    for (const row of this.cells) {
+      for (const cell of row) {
+        const s = slots[i++];
+        if (!s) {
+          cell.visible.setData(false);
+          cell.onClick = () => {};
+          continue;
+        }
+        cell.visible.setData(true);
+        cell.label.setData(" ");
+        cell.tooltip.setData(s.tooltip);
+        cell.src.setData(s.src ?? FALLBACK_ICON);
+        cell.onClick = s.onClick;
+      }
+    }
+  }
+
+  /** cells: [{ label, tooltip, visible, onClick }] (3 per row) */
+  setRow(cells, rowCells) {
+    cells.forEach((cell, i) => {
+      const c = rowCells[i];
+      if (!c || c.visible === false) {
+        cell.visible.setData(false);
+        cell.onClick = () => {};
+        return;
+      }
+      cell.visible.setData(true);
+      cell.label.setData(c.label ?? "");
+      cell.tooltip.setData(c.tooltip ?? "");
+      cell.src.setData(c.src ?? BLANK_ICON);
+      cell.onClick = c.onClick ?? (() => {});
+    });
+  }
+
+  /** Close this screen and open another one on the next tick. */
+  then(fn) {
+    try {
+      this.form.close();
+    } catch {
+      /* ignore */
+    }
+    system.run(() => {
+      try {
+        fn();
+      } catch (err) {
+        try {
+          console.warn(`[backpack] navigation failed: ${err}`);
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+  }
+
+  show() {
+    return this.form.show();
+  }
+}
+
+async function contentsGrid(player) {
+  const cfg0 = getCfg(player);
+  const view0 = getView(player);
+  const grid = new SlotGrid(player, `Backpack - ${view0 === "all" ? "All items" : view0}`);
+  const draw = () => {
+    const cfg = hydrateCfg(player, getCfg(player));
+    const view = getView(player);
+    const counts = getCounts(player);
+    const sort = getSort(player);
+    const rows = sortRows(
+      Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view)),
+      sort.id,
+    );
+    const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
+    const page = Math.min(getPage(player), pages - 1);
+    setPage(player, page);
+    const slice = rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
+    grid.title.setData(`${summary(player, cfg)}\nPage ${page + 1}/${pages}`);
+    grid.sub.setData(
+      rows.length === 0
+        ? "No items yet - pick items up while wearing the backpack"
+        : "\u00a77Tap a slot to take it out  |  \u00a7fSort: " + sort.label,
+    );
+    grid.setSlots(
+      slice.map(([key, n]) => ({
+        tooltip: `${labelOfKey(key)} x${n}`,
+        src: iconFor(typeOfKey(key)),
+        onClick: () => {
+          withdraw(player, key);
+          draw();
+        },
+      })),
+    );
+    grid.setRow(grid.navCells, [
+      {
+        label: page > 0 ? "<< Prev" : "",
+        visible: page > 0,
+        onClick: () => {
+          setPage(player, page - 1);
+          draw();
+        },
+      },
+      {
+        label: `Sort: ${sort.label}`,
+        onClick: () => {
+          const cur = SORTS.findIndex((s) => s.id === sort.id);
+          player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
+          setPage(player, 0);
+          draw();
+        },
+      },
+      {
+        label: page < pages - 1 ? "Next >>" : "",
+        visible: page < pages - 1,
+        onClick: () => {
+          setPage(player, page + 1);
+          draw();
+        },
+      },
+    ]);
+    grid.setRow(grid.footCells, [{ label: "Back to groups", onClick: () => grid.then(() => groupMenu(player)) }]);
+  };
+  draw();
+  return grid.show();
+}
+
 async function pageMenu(player) {
+  try {
+    return await contentsGrid(player);
+  } catch (err) {
+    try {
+      console.warn(`[backpack] grid contents failed, using list: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return pageMenuList(player);
+  }
+}
+
+async function pageMenuList(player) {
   const cfg = hydrateCfg(player, getCfg(player));
   const view = getView(player);
   const counts = getCounts(player);
@@ -534,14 +753,14 @@ async function pageMenu(player) {
   if (page > 0) {
     if (idx === 0) {
       setPage(player, page - 1);
-      return pageMenu(player);
+      return pageMenuList(player);
     }
     idx--;
   }
   if (page < pages - 1) {
     if (idx === 0) {
       setPage(player, page + 1);
-      return pageMenu(player);
+      return pageMenuList(player);
     }
     idx--;
   }
@@ -677,6 +896,108 @@ async function rulesGroupsMenu(player) {
 }
 
 async function rulesPage(player, gi, page) {
+  try {
+    return await rulesGrid(player, gi, page);
+  } catch (err) {
+    try {
+      console.warn(`[backpack] grid rules failed, using list: ${err}`);
+    } catch {
+      /* ignore */
+    }
+    return rulesPageList(player, gi, page);
+  }
+}
+
+async function rulesGrid(player, gi, pageArg) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
+  if (group.preset === "all") return rulesAllPage(player, gi);
+  const grid = new SlotGrid(player, new ObservableString(`Rules - ${group.name}`));
+  let page = pageArg;
+  const draw = () => {
+    const g = getCfg(player).groups[gi] ?? group;
+    const rules = rulesOf(player, gi);
+    const members = prettySort(effectiveGroup(g, rules).items);
+    const pages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(members.length / PER_PAGE)));
+    page = Math.min(Math.max(0, page), pages - 1);
+    const slice = members.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
+    const added = new Set(rules.a);
+    grid.formTitle.setData(`Rules - ${g.name} (${page + 1}/${pages})`);
+    grid.title.setData(`${members.length} / ${MAX_RULES} slots used  |  page ${page + 1}/${pages}`);
+    grid.sub.setData(`\u00a77Base rule: ${presetLabel(g.preset)}  |  tap a slot to remove it`);
+    grid.setSlots(
+      slice.map((id) => ({
+        tooltip: `${prettyId(id)}${added.has(id) ? " (added)" : ""} - tap to remove`,
+        src: iconFor(id),
+        onClick: () => {
+          removeMember(player, gi, id);
+          draw();
+        },
+      })),
+    );
+    grid.setRow(grid.topCells, [
+      { label: "+ Add item", onClick: () => grid.then(() => addRuleMenu(player, gi)) },
+      {
+        label: rules.r.length ? `Restore removed (${rules.r.length})` : "",
+        visible: rules.r.length > 0,
+        onClick: () => {
+          restoreRemoved(player, gi, page);
+          draw();
+        },
+      },
+      {
+        label: "Change preset",
+        tooltip: "Replace the list with a preset",
+        onClick: () => grid.then(() => presetPicker(player, gi)),
+      },
+    ]);
+    grid.setRow(grid.navCells, [
+      {
+        label: page > 0 ? "<< Prev" : "",
+        visible: page > 0,
+        onClick: () => {
+          page -= 1;
+          draw();
+        },
+      },
+      {
+        label: `Page ${page + 1}/${pages}`,
+        visible: pages > 1,
+        onClick: () => grid.then(() => rulesPagePicker(player, gi, page, pages)),
+      },
+      {
+        label: page < pages - 1 ? "Next >>" : "",
+        visible: page < pages - 1,
+        onClick: () => {
+          page += 1;
+          draw();
+        },
+      },
+    ]);
+    grid.setRow(grid.footCells, [{ label: "Back to rules", onClick: () => grid.then(() => rulesGroupsMenu(player)) }]);
+  };
+  draw();
+  return grid.show();
+}
+
+async function rulesPagePicker(player, gi, page, pages) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  const rules = rulesOf(player, gi);
+  const members = effectiveGroup(group, rules).items;
+  const form = new ActionFormData().title(`Rules - ${group.name} pages`);
+  const picks = [];
+  for (let i = 0; i < pages; i++) {
+    const from = i * PER_PAGE + 1;
+    const to = Math.min(members.length, (i + 1) * PER_PAGE);
+    picks.push({ label: `Page ${i + 1}  \u00a77(slots ${from}-${to})`, run: () => rulesPage(player, gi, i) });
+  }
+  picks.push({ label: "Back", run: () => rulesPage(player, gi, page) });
+  return showRows(player, form, picks);
+}
+
+async function rulesPageList(player, gi, page) {
   const cfg = getCfg(player);
   const group = cfg.groups[gi];
   if (!group) return rulesGroupsMenu(player);
@@ -698,28 +1019,34 @@ async function rulesPage(player, gi, page) {
       label: prettyId(id) + (added.has(id) ? "  \u00a77(added)" : ""),
       run: () => {
         removeMember(player, gi, id);
-        return rulesPage(player, gi, p);
+        return rulesPageList(player, gi, p);
       },
     });
   }
-  if (p > 0) rows.push({ label: "<< Previous page", run: () => rulesPage(player, gi, p - 1) });
+  if (rules.r.length) {
+    rows.push({
+      label: `Restore removed (${rules.r.length})`,
+      run: () => restoreRemoved(player, gi, p),
+    });
+  }
+  if (p > 0) rows.push({ label: "<< Previous page", run: () => rulesPageList(player, gi, p - 1) });
   if (pages > 1) {
     rows.push({
-      label: `Pages (${p + 1}/${pages})`,
+      label: `Jump to page...`,
       run: () => {
         const jump = new ActionFormData().title(`Rules - ${group.name} pages`);
         const picks = [];
         for (let i = 0; i < pages; i++) {
           const from = i * PER_PAGE + 1;
           const to = Math.min(members.length, (i + 1) * PER_PAGE);
-          picks.push({ label: `Page ${i + 1}  \u00a77(slots ${from}-${to})`, run: () => rulesPage(player, gi, i) });
+          picks.push({ label: `Page ${i + 1}  \u00a77(slots ${from}-${to})`, run: () => rulesPageList(player, gi, i) });
         }
-        picks.push({ label: "Back", run: () => rulesPage(player, gi, p) });
+        picks.push({ label: "Back", run: () => rulesPageList(player, gi, p) });
         return showRows(player, jump, picks);
       },
     });
   }
-  if (p < pages - 1) rows.push({ label: "Next page >>", run: () => rulesPage(player, gi, p + 1) });
+  if (p < pages - 1) rows.push({ label: "Next page >>", run: () => rulesPageList(player, gi, p + 1) });
   rows.push({ label: "Back", run: () => rulesGroupsMenu(player) });
   return showRows(player, form, rows);
 }
@@ -771,16 +1098,59 @@ async function presetPicker(player, gi) {
   const rows = PRESET_CHOICES.map(([preset, label]) => ({
     label,
     run: () => {
-      const count = preset === "all" ? "everything" : `${CATALOG.filter((id) => matchPreset(id, preset)).length} items`;
-      group.preset = preset;
-      saveCfg(player, cfg);
-      saveRules(player, gi, { a: [], r: [] });
-      player.sendMessage(`\u00a7a${group.name} now collects \u00a7f${label}\u00a7a (${count})`);
-      return rulesPage(player, gi, 0);
+      const rules = rulesOf(player, gi);
+      // only ask when the player would actually lose hand edits
+      if (!rules.a.length && !rules.r.length) return applyPreset(player, gi, preset, label);
+      return confirmPresetReplace(player, gi, preset, label, rules);
     },
   }));
   rows.push({ label: "Back", run: () => addRuleMenu(player, gi) });
   return showRows(player, form, rows);
+}
+
+function applyPreset(player, gi, preset, label) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  const count = preset === "all" ? "everything" : `${CATALOG.filter((id) => matchPreset(id, preset)).length} items`;
+  group.preset = preset;
+  saveCfg(player, cfg);
+  saveRules(player, gi, { a: [], r: [] });
+  player.sendMessage(`\u00a7a${group.name} now collects \u00a7f${label}\u00a7a (${count})`);
+  return rulesPage(player, gi, 0);
+}
+
+async function confirmPresetReplace(player, gi, preset, label, rules) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  const lost = [];
+  if (rules.a.length) lost.push(`${rules.a.length} added item${rules.a.length === 1 ? "" : "s"}`);
+  if (rules.r.length) lost.push(`${rules.r.length} removal${rules.r.length === 1 ? "" : "s"}`);
+  const form = new ActionFormData()
+    .title(`Replace ${group.name}'s list?`)
+    .body(
+      `Switching to \u00a7f${label}\u00a7r replaces the whole list.\n\u00a7cYour ${lost.join(" and ")} will be cleared.`,
+    );
+  return showRows(player, form, [
+    { label: "Replace list", run: () => applyPreset(player, gi, preset, label) },
+    { label: "Keep current list", run: () => rulesPage(player, gi, 0) },
+  ]);
+}
+
+function restoreRemoved(player, gi, page) {
+  try {
+    const rules = rulesOf(player, gi);
+    const n = rules.r.length;
+    if (!n) return rulesPage(player, gi, page);
+    rules.r = [];
+    if (saveRules(player, gi, rules)) {
+      player.sendMessage(`\u00a7aRestored \u00a7f${n}\u00a7a item${n === 1 ? "" : "s"} to \u00a7f${
+        getCfg(player).groups[gi]?.name ?? "the group"
+      }`);
+    }
+  } catch {
+    /* ignore */
+  }
+  return rulesPage(player, gi, page);
 }
 
 async function browseLetters(player, gi) {
@@ -810,30 +1180,90 @@ async function browseList(player, gi, letter, page) {
   const cfg = getCfg(player);
   const group = cfg.groups[gi];
   if (!group) return rulesGroupsMenu(player);
-  const rules = rulesOf(player, gi);
-  const rowsAll = prettySort(CATALOG.filter((id) => letterOf(id) === letter && !isRuleMember(group, rules, id)));
-  const pages = Math.max(1, Math.ceil(rowsAll.length / PER_PAGE));
-  const p = Math.min(Math.max(0, page), pages - 1);
-  const slice = rowsAll.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
-  const full = group.preset !== "all" && effectiveGroup(group, rules).items.length >= MAX_RULES;
-  const form = new ActionFormData()
-    .title(`Add to ${group.name} - ${letter} (${p + 1}/${pages})`)
-    .body(
+  const grid = new SlotGrid(player, new ObservableString(`Add to ${group.name} - ${letter}`));
+  let p = page;
+  const draw = () => {
+    const rules = rulesOf(player, gi);
+    const rowsAll = prettySort(CATALOG.filter((id) => letterOf(id) === letter && !isRuleMember(group, rules, id)));
+    const pages = Math.max(1, Math.ceil(rowsAll.length / PER_PAGE));
+    p = Math.min(Math.max(0, p), pages - 1);
+    grid.formTitle.setData(`Add to ${group.name} - ${letter} (${p + 1}/${pages})`);
+    const slice = rowsAll.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
+    const full = group.preset !== "all" && effectiveGroup(group, rules).items.length >= MAX_RULES;
+    grid.title.setData(
       full
-        ? `\u00a7cThis group is full (${MAX_RULES} slots). Remove something first.`
-        : `${ruleCount(player, group, gi)} in this group. Tap an item to add it.`,
+        ? `\u00a7c${group.name} is full (${MAX_RULES} slots) - remove something first`
+        : `${ruleCount(player, group, gi)}  |  page ${p + 1}/${pages}  |  tap a slot to add it`,
     );
-  const rows = slice.map((id) => ({
-    label: `+ ${prettyId(id)}`,
-    run: () => {
-      addMember(player, gi, id);
-      return browseList(player, gi, letter, p);
-    },
-  }));
-  if (p > 0) rows.push({ label: "<< Previous page", run: () => browseList(player, gi, letter, p - 1) });
-  if (p < pages - 1) rows.push({ label: "Next page >>", run: () => browseList(player, gi, letter, p + 1) });
-  rows.push({ label: "Back", run: () => browseLetters(player, gi) });
-  return showRows(player, form, rows);
+    grid.sub.setData(`\u00a77Adding to ${group.name} (letter ${letter})`);
+    grid.setSlots(
+      slice.map((id) => ({
+        tooltip: `+ ${prettyId(id)}`,
+        src: iconFor(id),
+        onClick: () => {
+          if (full) return;
+          addMember(player, gi, id);
+          draw();
+        },
+      })),
+    );
+    grid.setRow(grid.navCells, [
+      {
+        label: p > 0 ? "<< Prev" : "",
+        visible: p > 0,
+        onClick: () => {
+          p -= 1;
+          draw();
+        },
+      },
+      { label: "", visible: false },
+      {
+        label: p < pages - 1 ? "Next >>" : "",
+        visible: p < pages - 1,
+        onClick: () => {
+          p += 1;
+          draw();
+        },
+      },
+    ]);
+    grid.setRow(grid.footCells, [{ label: "Back to letters", onClick: () => grid.then(() => browseLetters(player, gi)) }]);
+  };
+  draw();
+  return grid.show();
+}
+
+/** Diagnostic: which pack id resolves vanilla item icons on this client. */
+async function showUiTest(player) {
+  const form = new CustomForm(player, "UI test - icons");
+  form.label("Which buttons show an item icon? Each row uses a different imagePackId.");
+  const packs = ["vanilla", "minecraft", "resource_pack", ICON_PACK, "AAA Utils RP"];
+  const rows = [];
+  for (let i = 0; i < packs.length; i += 3) rows.push(packs.slice(i, i + 3));
+  for (const row of rows) {
+    form.multiButtonRow(
+      row.map((pack) => ({
+        label: " ",
+        onClick: () => {
+          try {
+            player.sendMessage(`\u00a7aUI test: \u00a7f${pack}\u00a7a works`);
+          } catch {
+            /* ignore */
+          }
+        },
+        options: {
+          tooltip: `pack: ${pack}`,
+          imageDetails: { imagePackId: pack, imageSrc: "textures/items/diamond_sword" },
+        },
+      })),
+    );
+  }
+  // our own RP path (custom textures need the .png suffix)
+  form.button(" ", () => {}, {
+    tooltip: "our RP (textures/ui/bp_unknown_item.png)",
+    imageDetails: { imagePackId: ICON_PACK, imageSrc: FALLBACK_ICON },
+  });
+  form.closeButton();
+  return form.show();
 }
 
 function addMember(player, gi, id) {
@@ -1146,10 +1576,16 @@ export function initBackpack() {
         }
         return;
       }
-      if (event.id !== "utils:backpack") return;
-      const player =
-        event.initiator?.typeId === "minecraft:player" ? event.initiator : world.getAllPlayers()[0];
-      if (player && isWearingBackpack(player)) openBackpackMenu(player);
+      if (event.id === "utils:backpack") {
+        const p = event.initiator?.typeId === "minecraft:player" ? event.initiator : world.getAllPlayers()[0];
+        if (p && isWearingBackpack(p)) openBackpackMenu(p);
+        return;
+      }
+      if (event.id === "utils:uitest") {
+        const p = event.initiator?.typeId === "minecraft:player" ? event.initiator : world.getAllPlayers()[0];
+        if (p) system.run(() => showUiTest(p).catch(() => {}));
+      }
+      return;
     } catch {
       /* ignore */
     }

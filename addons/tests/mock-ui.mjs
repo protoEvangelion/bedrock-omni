@@ -1,4 +1,49 @@
 // Minimal fake of @minecraft/server-ui for the headless test suite.
+export class ObservableString {
+  constructor(value = "") {
+    this.value = value;
+  }
+  getData() {
+    return this.value;
+  }
+  setData(value) {
+    this.value = String(value);
+  }
+  subscribe() {
+    return 0;
+  }
+}
+
+export class ObservableNumber {
+  constructor(value = 0) {
+    this.value = value;
+  }
+  getData() {
+    return this.value;
+  }
+  setData(value) {
+    this.value = Number(value);
+  }
+  subscribe() {
+    return 0;
+  }
+}
+
+export class ObservableBoolean {
+  constructor(value = false) {
+    this.value = value;
+  }
+  getData() {
+    return this.value;
+  }
+  setData(value) {
+    this.value = !!value;
+  }
+  subscribe() {
+    return 0;
+  }
+}
+
 export class ActionFormData {
   title() { return this; }
   body() { return this; }

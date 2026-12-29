@@ -46,6 +46,29 @@ async function fresh() {
 async function click(text) {
   const f = form();
   assert.ok(f, `no form open when clicking "${text}"`);
+  if (f.kind === "custom") {
+    const rows = customRows();
+    let hit = null;
+    for (const [ri, row] of rows.entries()) {
+      for (const b of row) {
+        if (!b.visible) continue;
+        if (b.label === text || b.tip === text) hit = { ri, b };
+      }
+    }
+    if (!hit) {
+      for (const [ri, row] of rows.entries()) {
+        for (const b of row) {
+          if (!b.visible) continue;
+          if (b.label.startsWith(text) || b.tip.startsWith(text)) hit = hit ?? { ri, b };
+        }
+      }
+    }
+    assert.ok(hit, `no slot/button "${text}" in [${slots().map((s) => s.tip).concat(buttonTexts()).join(" | ")}]`);
+    const r = harness.previewAction({ type: "form_custom_click", row: hit.ri, col: hit.b.col });
+    assert.ok(r.ok, `click "${text}" failed: ${r.error}`);
+    await sleep(25);
+    return;
+  }
   let idx = f.buttons.findIndex((b) => b.text === text);
   if (idx < 0) idx = f.buttons.findIndex((b) => b.text.startsWith(text));
   assert.ok(idx >= 0, `no button "${text}" in [${f.buttons.map((b) => b.text).join(" | ")}]`);
@@ -54,9 +77,49 @@ async function click(text) {
   await sleep();
 }
 
+// visible rows of a CustomForm grid: [{row, col, label, tip, src}] for every cell
+function customRows() {
+  const f = form();
+  if (!f || f.kind !== "custom") return [];
+  const rows = [];
+  for (const c of f.components) {
+    if (c.type !== "row") continue;
+    rows.push(
+      (c.buttons ?? []).map((b, col) => ({
+        col,
+        label: String(b.label ?? "").trim(),
+        tip: String(b.tooltip ?? "").trim(),
+        src: b.image?.imageSrc ?? null,
+        visible: b.visible !== false,
+        disabled: !!b.disabled,
+      })),
+    );
+  }
+  return rows;
+}
+
+// icon slots only (icon-only cells carry their text in the tooltip)
+function slots() {
+  const out = [];
+  customRows().forEach((row, ri) => {
+    for (const b of row) if (b.visible && b.label === "" && b.tip) out.push({ ...b, row: ri });
+  });
+  return out;
+}
+
+function slotTips() {
+  return slots().map((s) => s.tip);
+}
+
 function buttonTexts() {
   const f = form();
-  return f ? f.buttons.map((b) => b.text) : [];
+  if (!f) return [];
+  if (f.kind === "custom") {
+    const out = [];
+    for (const row of customRows()) for (const b of row) if (b.visible && b.label) out.push(b.label);
+    return out;
+  }
+  return f.buttons.map((b) => b.text);
 }
 
 async function open() {
@@ -149,20 +212,23 @@ await step("B1: All items page lists counts sorted by name (A-Z) with a Sort but
   await open();
   await click("All items", true);
   const f = form();
+  assert.equal(f.kind, "custom", "contents page is an icon grid");
   assert.equal(f.title, "Backpack - All items");
   assert.ok(f.body.includes("Page 1/1"), f.body);
   const labels = buttonTexts();
   assert.equal(labels[0], "Sort: Name A-Z");
-  assert.equal(labels[1], "Bread x9");
-  assert.equal(labels[2], "Diamond x5");
   assert.equal(labels[labels.length - 1], "Back to groups");
+  const tips = slotTips();
+  assert.equal(tips[0], "Bread x9");
+  assert.equal(tips[1], "Diamond x5");
+  assert.ok(slots().every((s) => s.src && s.label === ""), "every slot is an icon button with no label");
 });
 
 await step("B2: Gems view filters, returns to groups and marks the active group", async () => {
   await open();
   await click("Gems", true);
   assert.equal(form().title, "Backpack - Gems");
-  assert.equal(buttonTexts().filter((t) => t.includes(" x")).length, 2);
+  assert.equal(slotTips().length, 2);
   await click("Back to groups", true);
   assert.equal(form().title, "Backpack");
   assert.ok(buttonTexts().includes("Gems  \u00a7a(active)"));
@@ -181,21 +247,21 @@ await step("B3: 3 pages -> Prev/Next both present, last page shorter, Back retur
   await click("All items", true);
   let f = form();
   assert.ok(f.body.includes("Page 1/3"), f.body);
-  assert.ok(!buttonTexts().includes("<< Previous page"));
-  assert.ok(buttonTexts().includes("Next page >>"));
-  await click("Next page >>", true);
+  assert.ok(!buttonTexts().includes("<< Prev"));
+  assert.ok(buttonTexts().includes("Next >>"));
+  await click("Next >>", true);
   f = form();
   assert.ok(f.body.includes("Page 2/3"), f.body);
-  assert.ok(buttonTexts().includes("<< Previous page"));
-  assert.ok(buttonTexts().includes("Next page >>"));
-  assert.equal(buttonTexts().filter((t) => t.includes(" x")).length, 27);
-  await click("Next page >>", true);
+  assert.ok(buttonTexts().includes("<< Prev"));
+  assert.ok(buttonTexts().includes("Next >>"));
+  assert.equal(slotTips().length, 27);
+  await click("Next >>", true);
   f = form();
   assert.ok(f.body.includes("Page 3/3"), f.body);
-  assert.equal(buttonTexts().filter((t) => t.includes(" x")).length, 6);
-  assert.ok(!buttonTexts().includes("Next page >>"));
+  assert.equal(slotTips().length, 6);
+  assert.ok(!buttonTexts().includes("Next >>"));
   assert.equal(buttonTexts()[buttonTexts().length - 1], "Back to groups");
-  await click("<< Previous page", true);
+  await click("<< Prev", true);
   assert.ok(form().body.includes("Page 2/3"));
   await click("Back to groups", true);
   assert.equal(form().title, "Backpack");
@@ -209,12 +275,12 @@ await step("B4: switching group resets the page to 1", async () => {
   setCounts(many);
   await act({ type: "open_backpack" });
   await click("All items", true);
-  await click("Next page >>", true);
+  await click("Next >>", true);
   assert.ok(form().body.includes("Page 2/2"));
   await click("Back to groups", true);
   await click("Gems", true);
   assert.ok(form().body.includes("Page 1/1"), form().body);
-  assert.equal(buttonTexts()[1], "Diamond x5", "first row after the Sort button");
+  assert.equal(slotTips()[0], "Diamond x5", "first slot of the page");
 });
 
 await step("B5: stale ut_bp_page beyond the last page is clamped", async () => {
@@ -234,6 +300,7 @@ await step("B6: empty group opens a page with only Back to groups", async () => 
   await click("Ores", true);
   const labels = buttonTexts();
   assert.deepEqual(labels, ["Sort: Name A-Z", "Back to groups"]);
+  assert.equal(slotTips().length, 0, "no slots in an empty group");
   assert.ok(form().body.includes("No items yet"), form().body);
   await click("Back to groups", true);
   assert.equal(form().title, "Backpack");
@@ -250,16 +317,16 @@ await step("B7: cancelling the page form closes everything", async () => {
 await step("B8: Sort button cycles Name A-Z / Z-A / count high-low / low-high and persists", async () => {
   await open();
   await click("All items");
-  assert.equal(buttonTexts()[1], "Bread x9");
+  assert.equal(slotTips()[0], "Bread x9");
   await click("Sort: Name A-Z", true);
   assert.equal(buttonTexts()[0], "Sort: Name Z-A");
-  assert.equal(buttonTexts()[1], "Stone x130");
+  assert.equal(slotTips()[0], "Stone x130");
   await click("Sort: Name Z-A", true);
   assert.equal(buttonTexts()[0], "Sort: Count high-low");
-  assert.equal(buttonTexts()[1], "Oak Log x200");
+  assert.equal(slotTips()[0], "Oak Log x200");
   await click("Sort: Count high-low", true);
   assert.equal(buttonTexts()[0], "Sort: Count low-high");
-  assert.equal(buttonTexts()[1], "Shears x1");
+  assert.equal(slotTips()[0], "Shears x1");
   await act({ type: "form_cancel" });
   await act({ type: "open_backpack" });
   await click("All items");
@@ -272,7 +339,7 @@ await step("B8: Sort button cycles Name A-Z / Z-A / count high-low / low-high an
   await act({ type: "form_cancel" });
   await act({ type: "open_backpack" });
   await click("All items");
-  await click("Next page >>", true);
+  await click("Next >>", true);
   assert.ok(form().body.includes("Page 2/3"));
   await click("Sort: Name A-Z", true);
   assert.ok(form().body.includes("Page 1/3"), form().body);
@@ -304,7 +371,7 @@ await step("C1: withdraw takes a full stack and updates counts + chat", async ()
   assert.equal(s.player.inventory.find((i) => i.id === "minecraft:oak_log").amount, 64);
   assert.ok(msgs().some((m) => m.includes("Took") && m.includes("Oak Log x64")));
   assert.equal(form().title, "Backpack - All items");
-  assert.ok(buttonTexts().includes("Oak Log x136"), JSON.stringify(buttonTexts()));
+  assert.ok(slotTips().includes("Oak Log x136"), JSON.stringify(slotTips()));
 });
 
 await step("C2: withdraw tops up an existing partial stack before using a new slot", async () => {
@@ -361,7 +428,7 @@ await step("C6: withdrawing the last of a type removes its button", async () => 
   await click("Gems", true);
   await click("Diamond x5", true);
   assert.equal(snap().backpack.items["minecraft:diamond"], undefined);
-  assert.ok(!buttonTexts().some((t) => t.startsWith("Diamond")));
+  assert.ok(!slotTips().some((t) => t.startsWith("Diamond")));
 });
 
 await step("C7: item with maxAmount 1 withdraws exactly 1 (diamond sword)", async () => {
@@ -838,7 +905,7 @@ await step("G5: zero / negative / non-numeric counts are ignored by menu and sum
   await act({ type: "scriptevent", id: "utils:backpack" });
   assert.equal(form().title, "Backpack");
   await click("All items", true);
-  const labels = buttonTexts();
+  const labels = slotTips();
   assert.ok(!labels.some((t) => t.startsWith("Diamond")));
   assert.ok(!labels.some((t) => t.startsWith("Dirt")));
   assert.ok(labels.includes("Oak Log x5"));
@@ -886,7 +953,7 @@ await step("H2: enchanted items keep enchantments and do not merge with plain on
 
   await act({ type: "scriptevent", id: "utils:backpack" });
   await click("Tools", true);
-  const labels = buttonTexts();
+  const labels = slotTips();
   assert.ok(labels.includes("Diamond Sword [Sharpness 5, Unbreaking 3] x2"), JSON.stringify(labels));
   assert.ok(labels.includes("Diamond Sword x1"), JSON.stringify(labels));
   await click("Diamond Sword [Sharpness 5, Unbreaking 3] x2", true);
@@ -904,7 +971,7 @@ await step("H3: renamed items keep their name and sort by it", async () => {
   assert.ok(snap().backpack.items["minecraft:diamond"] === 5, "seed diamonds still plain");
   await act({ type: "scriptevent", id: "utils:backpack" });
   await click("All items");
-  const labels = buttonTexts();
+  const labels = slotTips();
   assert.ok(labels.includes("Payday (Diamond) x5"), JSON.stringify(labels));
   await click("Payday (Diamond) x5", true);
   const taken = snap().player.inventory.find((i) => i.name === "Payday");
@@ -922,7 +989,7 @@ await step("H4: damaged tools keep damage and stay separate from fresh ones", as
   assert.equal(keys.length, 2, JSON.stringify(keys));
   await act({ type: "scriptevent", id: "utils:backpack" });
   await click("Tools", true);
-  const labels = buttonTexts();
+  const labels = slotTips();
   assert.ok(labels.includes("Iron Pickaxe (dmg 100) x2"), JSON.stringify(labels));
   assert.ok(labels.includes("Iron Pickaxe x1"), JSON.stringify(labels));
   await click("Iron Pickaxe (dmg 100) x2", true);
@@ -973,7 +1040,7 @@ await step("H7: bpinfo and corrupt metadata keys do not break the menu", async (
   await act({ type: "scriptevent", id: "utils:backpack" });
   assert.equal(form()?.title, "Backpack");
   await click("All items");
-  const labels = buttonTexts();
+  const labels = slotTips();
   assert.ok(labels.includes("Diamond x2"), JSON.stringify(labels));
   assert.ok(labels.includes("Stone (dmg 4) x1"), JSON.stringify(labels));
   assert.ok(labels.includes("Oak Log x3"), JSON.stringify(labels));
@@ -999,9 +1066,11 @@ await step("I2: rule page shows 27 slots per page, removes a tapped slot, and st
   assert.ok(form().body.includes("178 / 270 slots used"), form().body);
   assert.ok(form().body.includes("Base rule: Wood"), form().body);
   const labels = buttonTexts();
+  const tips = slotTips();
   assert.equal(labels[0], "+ Add item");
-  assert.equal(labels.filter((t) => t && !t.startsWith("+") && !/page|Back|Pages|Sort/.test(t)).length, 27, JSON.stringify(labels));
-  assert.ok(labels.includes("Barrel"), JSON.stringify(labels));
+  assert.equal(tips.length, 27, JSON.stringify(tips));
+  assert.equal(form().kind, "custom", "rules page is an icon grid");
+  assert.ok(tips.some((t) => t.startsWith("Barrel ")), JSON.stringify(tips.slice(0, 5)));
   await click("Barrel", true);
   assert.ok(msgs().some((m) => m.includes("Removed") && m.includes("Barrel")), JSON.stringify(msgs().slice(-3)));
   assert.ok(form().body.includes("177 / 270 slots used"), form().body);
@@ -1053,9 +1122,10 @@ await step("I5: browse the catalogue by letter and add an item to a group", asyn
   assert.ok(letters.some((t) => t.startsWith("P  ")), JSON.stringify(letters));
   await click("P ", true);
   assert.ok(/^Add to Food - P \(1\//.test(form().title), form().title);
-  const rows = buttonTexts();
-  assert.ok(rows.every((t) => t.startsWith("+ ") || /page|Back/.test(t)), JSON.stringify(rows));
-  const pick = rows.find((t) => t.startsWith("+ "));
+  const tips = slotTips();
+  assert.ok(tips.length > 0, "browse page shows item slots");
+  assert.ok(tips.every((t) => t.startsWith("+ ")), JSON.stringify(tips.slice(0, 5)));
+  const pick = tips.find((t) => t.startsWith("+ "));
   await click(pick, true);
   const added = snap().backpack.rules[3].a;
   assert.equal(added.length, 1, JSON.stringify(added));
@@ -1115,11 +1185,11 @@ await step("I8: a 270-rule group is 10 pages and refuses an 271st rule", async (
   assert.equal(form().title, "Rules - Big (1/10)");
   assert.ok(form().body.includes("270 / 270 slots used"), form().body);
   // page jump works and the last page holds 27 rows
-  await click("Pages (1/10)", true);
+  await click("Page 1/10", true);
   await click("Page 10  \u00a77(slots 244-270)", true);
   assert.equal(form().title, "Rules - Big (10/10)");
-  const rows = buttonTexts().filter((t) => t && !t.startsWith("+") && !/page|Back|Pages/.test(t));
-  assert.equal(rows.length, 27, JSON.stringify(buttonTexts()));
+  const rows = slotTips();
+  assert.equal(rows.length, 27, JSON.stringify(rows.slice(0, 4)));
   // adding more is refused
   await click("+ Add item", true);
   await act({ type: "equip_hand", typeId: "minecraft:poppy", amount: 1 });
@@ -1170,6 +1240,64 @@ await step("I11: rules page keeps working when a group is edited from Settings",
   assert.equal(snap().backpack.cfg.groups[0].items, undefined, "items field dropped from the config");
   assert.deepEqual(snap().backpack.rules[0].a, ["minecraft:poppy"]);
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
+});
+
+await step("I12: a preset fill with hand edits asks before clearing them, and keeping changes nothing", async () => {
+  await open();
+  await act({ type: "equip_hand", typeId: "minecraft:poppy", amount: 1 });
+  await click("Rules", true);
+  await click("Wood", true);
+  await click("Barrel", true); // one removal on record
+  await click("+ Add item", true);
+  await click("Add held item", true);
+  await click("+ Add item", true);
+  await click("Fill from preset", true);
+  await click("Gems", true);
+  assert.equal(form().title, "Replace Wood's list?");
+  assert.ok(form().body.includes("1 added item") && form().body.includes("1 removal"), form().body);
+  assert.deepEqual(buttonTexts(), ["Replace list", "Keep current list"]);
+  await click("Keep current list", true);
+  let s = snap();
+  assert.equal((s.backpack.cfg ?? require_cfg()).groups[0].preset, "wood", "preset unchanged");
+  assert.deepEqual(s.backpack.rules[0].r, ["minecraft:barrel"], "removal kept");
+  assert.deepEqual(s.backpack.rules[0].a, ["minecraft:poppy"], "added item kept");
+  // now go back and confirm the replace
+  await click("+ Add item", true);
+  await click("Fill from preset", true);
+  await click("Gems", true);
+  await click("Replace list", true);
+  s = snap();
+  assert.equal(s.backpack.cfg.groups[0].preset, "gems");
+  assert.deepEqual(s.backpack.rules[0], { a: [], r: [] }, "edits cleared after confirming");
+  assert.ok(form().body.includes("44 / 270 slots used"), form().body);
+});
+
+await step("I13: a preset fill with no hand edits applies without a confirmation", async () => {
+  await open();
+  await click("Rules", true);
+  await click("Misc", true);
+  await click("+ Add item", true);
+  await click("Fill from preset", true);
+  await click("Build / Redstone", true);
+  assert.equal(form().title, "Rules - Misc (1/2)");
+  assert.equal(snap().backpack.cfg.groups[4].preset, "build");
+  assert.ok(form().body.includes("35 / 270 slots used"), form().body);
+});
+
+await step("I14: Restore removed brings back every excluded preset item and then disappears", async () => {
+  await open();
+  await click("Rules", true);
+  await click("Wood", true);
+  await click("Barrel", true);
+  await click("Acacia Boat", true);
+  assert.equal(snap().backpack.rules[0].r.length, 2);
+  assert.ok(buttonTexts().includes("Restore removed (2)"), JSON.stringify(buttonTexts().slice(-6)));
+  await click("Restore removed (2)", true);
+  const s = snap();
+  assert.deepEqual(s.backpack.rules[0].r, []);
+  assert.equal(memberIds("Wood").length, 178);
+  assert.ok(form().body.includes("178 / 270 slots used"), form().body);
+  assert.ok(!buttonTexts().some((t) => t.startsWith("Restore removed")), "button gone when nothing is excluded");
 });
 
 // ============================================================ summary

@@ -39,6 +39,24 @@ async function clickCustom(row, col) {
   await sleep();
 }
 
+// press a button in a CustomForm grid by label or slot tooltip
+async function clickGrid(text) {
+  const f = form();
+  const rows = f.components.filter((c) => c.type === "row");
+  for (const [ri, row] of rows.entries()) {
+    for (const [ci, b] of (row.buttons ?? []).entries()) {
+      if (b.visible === false) continue;
+      const label = String(b.label ?? "").trim();
+      const tip = String(b.tooltip ?? "").trim();
+      if (label === text || tip === text || label.startsWith(text) || tip.startsWith(text)) {
+        return clickCustom(ri, ci);
+      }
+    }
+  }
+  const seen = rows.flatMap((r) => (r.buttons ?? []).map((b) => `${String(b.label ?? "").trim()}|${String(b.tooltip ?? "").trim()}`));
+  assert.ok(false, `no grid cell "${text}" in [${seen.join(", ")}]`);
+}
+
 // ---------------------------------------------------------------- Storage Box
 await act({ type: "reset" });
 
@@ -179,10 +197,12 @@ await step("backpack: selecting Gems filters the page to gems only", async () =>
   await clickAction(2); // Gems
   const f = form();
   assert.equal(f.title, "Backpack - Gems");
-  assert.ok(f.buttons.some((b) => b.text.startsWith("Diamond x5")));
-  assert.ok(f.buttons.some((b) => b.text.startsWith("Redstone x30")));
-  assert.ok(f.buttons.some((b) => b.text === "Back to groups"));
-  assert.ok(!f.buttons.some((b) => b.text.startsWith("Oak Log")));
+  assert.equal(f.kind, "custom", "contents page is an icon grid");
+  const tips = f.components.filter((c) => c.type === "row").flatMap((r) => r.buttons.map((b) => String(b.tooltip ?? "")));
+  assert.ok(tips.some((t) => t.startsWith("Diamond x5")), JSON.stringify(tips));
+  assert.ok(tips.some((t) => t.startsWith("Redstone x30")), JSON.stringify(tips));
+  assert.ok(!tips.some((t) => t.startsWith("Oak Log")), JSON.stringify(tips));
+  assert.ok(f.components.some((c) => c.type === "row" && c.buttons.some((b) => b.label === "Back to groups")));
 });
 
 await step("backpack: withdrawing a stack moves it to the inventory", async () => {
@@ -190,7 +210,7 @@ await step("backpack: withdrawing a stack moves it to the inventory", async () =
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await clickAction(1); // Wood
-  await clickAction(1); // Oak Log x200 (index 0 is the Sort button)
+  await clickGrid("Oak Log x200");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:oak_log"], 136);
   const invOak = s.player.inventory.find((i) => i.id === "minecraft:oak_log");
@@ -206,7 +226,7 @@ await step("backpack: unstackable withdraw takes exactly one", async () => {
   const toolsIdx = f.buttons.findIndex((b) => b.text.startsWith("Tools"));
   await clickAction(toolsIdx);
   assert.equal(form().title, "Backpack - Tools");
-  await clickAction(1); // Shears x1 (index 0 is the Sort button)
+  await clickGrid("Shears x1");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:shears"], undefined);
   const invShears = s.player.inventory.find((i) => i.id === "minecraft:shears");
@@ -229,21 +249,18 @@ await step("backpack: 30 item types paginate 27 per page with Next/Prev", async 
   await act({ type: "open_backpack" });
   await clickAction(5); // Misc
   let f = form();
+  const tips = (ff) =>
+    ff.components.filter((c) => c.type === "row").flatMap((r) => r.buttons).filter((b) => b.visible !== false && String(b.label ?? "").trim() === "" && b.tooltip).map((b) => b.tooltip);
   assert.ok(f.body.includes("Page 1/2"), f.body);
-  const page1Items = f.buttons.filter((b) => b.text.includes(" x"));
-  assert.equal(page1Items.length, 27);
-  assert.ok(f.buttons.some((b) => b.text === "Next page >>"));
-  assert.ok(!f.buttons.some((b) => b.text === "<< Previous page"));
-  await clickAction(f.buttons.findIndex((b) => b.text === "Next page >>"));
+  assert.equal(tips(f).length, 27);
+  await clickGrid("Next >>");
   f = form();
   assert.ok(f.body.includes("Page 2/2"), f.body);
-  assert.equal(f.buttons.filter((b) => b.text.includes(" x")).length, 3);
-  assert.ok(f.buttons.some((b) => b.text === "<< Previous page"));
-  assert.ok(!f.buttons.some((b) => b.text === "Next page >>"));
-  await clickAction(f.buttons.findIndex((b) => b.text === "<< Previous page"));
+  assert.equal(tips(f).length, 3);
+  await clickGrid("<< Prev");
   f = form();
-  assert.ok(f.body.includes("Page 1/2"));
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back to groups"));
+  assert.ok(f.body.includes("Page 1/2"), f.body);
+  await clickGrid("Back to groups");
   assert.equal(form().title, "Backpack");
 });
 
@@ -356,7 +373,8 @@ await step("backpack: create custom group and add held item to it", async () => 
   f = form();
   assert.ok(f.buttons.some((b) => b.text.startsWith("Flowers")), JSON.stringify(f.buttons.map((b) => b.text)));
   await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Flowers")));
-  await clickAction(form().buttons.findIndex((b) => b.text === "+ Add item"));
+  assert.equal(form().kind, "custom", "rules page is an icon grid");
+  await clickGrid("+ Add item");
   await clickAction(form().buttons.findIndex((b) => b.text === "Add held item"));
   assert.ok(snap().messages.some((m) => m.text.includes("Added") && m.text.includes("Poppy") && m.text.includes("Flowers")));
   // leave the menus and verify the pickup is collected
