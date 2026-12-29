@@ -65,7 +65,11 @@ export const defaultBox = () => ({ items: {} });
 
 export function inGroup(id, group) {
   if (group.items && group.items.includes(id)) return true;
-  return group.preset && group.preset !== "custom" ? matchPreset(id, group.preset) : false;
+  if (group.preset && group.preset !== "custom" && matchPreset(id, group.preset)) {
+    // a group may exclude individual ids from its preset (backpack rule edits)
+    return !(group.removed && group.removed.includes(id));
+  }
+  return false;
 }
 
 export function groupOf(id, cfg) {

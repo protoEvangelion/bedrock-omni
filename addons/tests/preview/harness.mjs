@@ -484,15 +484,48 @@ function inventorySummary(container) {
   return out;
 }
 
+function backpackCounts() {
+  // mirror of the addon store: legacy single blob plus the ut_bp_items_N shards
+  const out = {};
+  const merge = (raw) => {
+    try {
+      const obj = JSON.parse(raw ?? "{}");
+      for (const [k, n] of Object.entries(obj ?? {})) {
+        const v = Math.floor(Number(n));
+        if (k && Number.isFinite(v) && v > 0) out[k] = (out[k] ?? 0) + v;
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+  merge(player.getDynamicProperty("ut_bp_items"));
+  for (const [k, v] of player.props) {
+    if (/^ut_bp_items_\d+$/.test(k)) merge(v);
+  }
+  return out;
+}
+
+function backpackCfg() {
+  try {
+    return JSON.parse(player.getDynamicProperty("ut_bp_cfg") ?? "");
+  } catch {
+    return null;
+  }
+}
+
+function backpackRules() {
+  const out = [];
+  for (let i = 0; ; i++) {
+    const raw = player.getDynamicProperty(`ut_bp_rule_${i}`);
+    if (raw === undefined && i > 12) break;
+    out.push(raw ? JSON.parse(raw) : { a: [], r: [] });
+    if (i > 24) break;
+  }
+  return out;
+}
+
 function snapshot() {
   if (!player) setup();
-  const cfgRaw = player.getDynamicProperty("ut_bp_items");
-  let bp = {};
-  try {
-    bp = JSON.parse(cfgRaw ?? "{}");
-  } catch {
-    bp = {};
-  }
   return {
     player: {
       name: player.name,
@@ -517,7 +550,11 @@ function snapshot() {
       worn: player.equipment.get(EquipmentSlot.Chest)?.typeId === "utils:backpack",
       view: player.getDynamicProperty("ut_bp_view") ?? "all",
       page: player.getDynamicProperty("ut_bp_page") ?? 0,
-      items: bp,
+      items: backpackCounts(),
+      legacyPresent: player.getDynamicProperty("ut_bp_items") !== undefined,
+      storageBytes: player.getDynamicPropertyTotalByteCount(),
+      cfg: backpackCfg(),
+      rules: backpackRules(),
     },
     messages: state.messages.slice(-8),
     errors: state.errors.slice(-8),
