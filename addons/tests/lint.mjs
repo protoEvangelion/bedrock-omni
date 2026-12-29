@@ -236,7 +236,7 @@ if (!Array.isArray(CATALOG) || CATALOG.length < 1000) {
   if (dupes.length) fail(`catalog.js: duplicate ids ${dupes.slice(0, 5).join(", ")}`);
   const bad = CATALOG.filter((id) => !/^minecraft:[a-z0-9_]+$/.test(id));
   if (bad.length) fail(`catalog.js: malformed ids ${bad.slice(0, 5).join(", ")}`);
-  for (const preset of ["wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"]) {
+  for (const preset of ["wood", "ore", "food", "misc", "build", "tools", "blocks"]) {
     const n = CATALOG.filter((id) => matchPreset(id, preset)).length;
     if (n === 0) fail(`catalog.js: preset "${preset}" matches nothing in the catalogue`);
     if (n > 270) fail(`catalog.js: preset "${preset}" matches ${n} ids, over the 270 slot limit`);

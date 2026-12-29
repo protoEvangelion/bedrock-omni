@@ -456,8 +456,16 @@ test("box storage: add, remove and sorted listing with stack counts", () => {
 
 test("box presets classify common items", () => {
   assert.ok(boxRules.matchPreset("minecraft:oak_log", "wood"));
+  assert.ok(boxRules.matchPreset("minecraft:iron_ore", "ore"));
+  assert.ok(boxRules.matchPreset("minecraft:diamond", "ore"));
+  // legacy preset names resolve to the merged ore matcher
   assert.ok(boxRules.matchPreset("minecraft:iron_ore", "ores"));
   assert.ok(boxRules.matchPreset("minecraft:diamond", "gems"));
+  // tools also collect armor and armor never lands in blocks
+  for (const id of ["minecraft:diamond_helmet", "minecraft:iron_chestplate", "minecraft:diamond_leggings", "minecraft:diamond_boots", "minecraft:shield", "minecraft:elytra", "minecraft:turtle_helmet"]) {
+    assert.ok(boxRules.matchPreset(id, "tools"), id + " should be tools");
+    assert.ok(!boxRules.matchPreset(id, "blocks"), id + " should not be blocks");
+  }
   assert.ok(boxRules.matchPreset("minecraft:bread", "food"));
   assert.ok(boxRules.matchPreset("minecraft:bone", "misc"));
   assert.ok(boxRules.matchPreset("minecraft:paper", "misc"));

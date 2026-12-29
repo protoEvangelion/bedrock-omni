@@ -708,12 +708,12 @@ async function settingsMenu(player) {
     const modal = new ModalFormData()
       .title("New group")
       .textField("Group name", "e.g. Building")
-      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
     const res2 = await modal.show(player);
     if (!res2.canceled) {
       const values = res2.formValues ?? [];
       const name = String(values[0] ?? "").trim();
-      const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
+      const preset = ["custom", "all", "wood", "ore", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
       if (name && !cfg.groups.some((g) => g.name === name)) {
         cfg.groups.push({ name, preset, items: [] });
         saveCfg(player, cfg);
