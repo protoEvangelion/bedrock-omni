@@ -38,13 +38,18 @@
   .livedot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #4caf50; margin-right: 5px; }
   /* ---- Minecraft-look form renderer ---- */
   .mc-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 6px; background: #20252b; border: 1px solid #2c323a; border-radius: 6px; min-height: 120px; }
-  .mc-panel { background: #c6c6c6; border: 2px solid #000; box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #555555; padding: 8px 10px 10px; image-rendering: pixelated; color: #3f3f3f; }
+  #formhost { zoom: 2; }
+.mc-panel { background: #c6c6c6; border: 2px solid #000; box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #555555; padding: 8px 10px 10px; image-rendering: pixelated; color: #3f3f3f; }
   .mc-title { font-weight: 700; font-size: 13px; color: #3f3f3f; margin-bottom: 6px; }
   .mc-grid { display: grid; gap: 0; }
   .mc-slot { width: 18px; height: 18px; position: relative; background: #8b8b8b; box-shadow: inset 2px 2px 0 #373737, inset -2px -2px 0 #ffffff; cursor: pointer; padding: 0; border: 0; }
   .mc-slot:hover { background: #c5c5c5; }
   .mc-slot img { position: absolute; left: 1px; top: 1px; width: 16px; height: 16px; image-rendering: pixelated; pointer-events: none; }
   .mc-slot .cnt { position: absolute; right: 1px; bottom: -1px; font-size: 10px; line-height: 10px; color: #fff; text-shadow: 1px 1px 0 #3f3f3f; font-weight: 700; pointer-events: none; }
+.mc-tab { width: 21px; height: 20px; position: relative; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.mc-tab img { position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; image-rendering: pixelated; pointer-events: none; }
+.mc-tab:hover img { transform: scale(1.15); }
+.mc-tab .cnt { position: absolute; right: 1px; bottom: 0; font-size: 10px; color: #fff; text-shadow: 1px 1px 0 #3f3f3f; pointer-events: none; }
   .mc-gap { height: 6px; }
   .mc-label { font-size: 11px; color: #3f3f3f; margin: 2px 0 3px; }
   .mc-btns { display: flex; gap: 3px; margin-top: 5px; }
@@ -255,10 +260,10 @@ function renderChest(host, form, mark) {
   grid += `</div>`;
   let html = `<div class="mc-panel"><div class="mc-title">${esc(title)}</div>`;
   if (size === 76) {
-    let tabs = `<div class="mc-grid mc-tabs" style="grid-template-columns:repeat(10,21px);margin-bottom:2px">`;
+    let tabs = `<div class="mc-tabs" style="display:flex;gap:1px;margin-bottom:2px">`;
     for (let i = 60; i < 70; i++) {
       const d = slots[i] ?? { plain: true, name: "", icon: null, stack: 0, lore: [], tip: "" };
-      tabs += slotHtml(d, i, d.tip ? `onmouseenter="showTip(event,this)" data-tip="${esc(d.tip)}"` : "");
+      tabs += slotHtml(d, i, d.tip ? `onmouseenter="showTip(event,this)" data-tip="${esc(d.tip)}"` : "").replace('class="mc-slot"', 'class="mc-tab"');
     }
     tabs += `</div>`;
     let row = `<div class="mc-btns" style="gap:0">`;
@@ -286,6 +291,7 @@ function renderChest(host, form, mark) {
   }
   html += `<div class="mc-btns"><button class="mc-btn" style="flex:1" onclick='ev({type:"form_cancel"})'>Close</button></div></div>`;
   host.innerHTML = html;
+  host.style.zoom = "2";
 }
 
 function renderModal(host, form) {

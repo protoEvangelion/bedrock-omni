@@ -745,7 +745,7 @@ async function contentsChest(player) {
     form.slot(SLOT_SETTINGS, {
       name: "Settings",
       lore: ["\u00a77Collector, caps and groups"],
-      texture: iconFor("minecraft:comparator"),
+      texture: "textures/ui/settings_glyph_color_2x",
     });
   }
   // control row: 5 text buttons drawn as real buttons by the 76 layout
