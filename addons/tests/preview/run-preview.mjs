@@ -349,16 +349,17 @@ await step("backpack: create custom group and add held item to it", async () => 
   await act({ type: "form_modal", values: ["Flowers", 0] });
   f = form();
   assert.ok(snap().messages.some((m) => m.text.includes('Group "Flowers" added')));
-  await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Groups")));
-  await clickAction(form().buttons.findIndex((b) => b.text === "Add held item to group"));
+  
+  await clickAction(form().buttons.findIndex((b) => b.text.startsWith("Groups")));
+  // the held item is added through the Rules screen now
+  await clickAction(form().buttons.findIndex((b) => b.text === "Edit rules"));
   f = form();
-  assert.ok(f.buttons.some((b) => b.text === "Flowers"));
-  const idx = f.buttons.findIndex((b) => b.text === "Flowers");
-  await clickAction(idx);
+  assert.ok(f.buttons.some((b) => b.text.startsWith("Flowers")), JSON.stringify(f.buttons.map((b) => b.text)));
+  await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Flowers")));
+  await clickAction(form().buttons.findIndex((b) => b.text === "+ Add item"));
+  await clickAction(form().buttons.findIndex((b) => b.text === "Add held item"));
   assert.ok(snap().messages.some((m) => m.text.includes("Added") && m.text.includes("Poppy") && m.text.includes("Flowers")));
-  // close settings back to group menu and verify view shows it after pickup
-  f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Back"));
+  // leave the menus and verify the pickup is collected
   await act({ type: "form_cancel" });
   await act({ type: "pickup", typeId: "minecraft:poppy", amount: 2 });
   assert.equal(snap().backpack.items["minecraft:poppy"], 2);

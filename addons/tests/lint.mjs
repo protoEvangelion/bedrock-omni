@@ -11,6 +11,7 @@
 // Run: node tests/lint.mjs        (exit code 1 = something would break in game)
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "utils");
 const BP = path.join(ROOT, "bp");
@@ -222,6 +223,26 @@ for (const file of walk(scriptsDir).filter((f) => f.endsWith(".js"))) {
   }
 }
 ok("script imports resolved");
+
+// ---------------------------------------------------------------------------
+// Item catalogue (backpack rules browser + preset fill)
+// ---------------------------------------------------------------------------
+const { CATALOG } = await import(pathToFileURL(path.join(scriptsDir, "catalog.js")).href);
+const { matchPreset } = await import(pathToFileURL(path.join(scriptsDir, "boxdata.js")).href);
+if (!Array.isArray(CATALOG) || CATALOG.length < 1000) {
+  fail(`catalog.js: expected the full item list, got ${CATALOG?.length ?? 0} ids`);
+} else {
+  const dupes = CATALOG.filter((id, i) => CATALOG.indexOf(id) !== i);
+  if (dupes.length) fail(`catalog.js: duplicate ids ${dupes.slice(0, 5).join(", ")}`);
+  const bad = CATALOG.filter((id) => !/^minecraft:[a-z0-9_]+$/.test(id));
+  if (bad.length) fail(`catalog.js: malformed ids ${bad.slice(0, 5).join(", ")}`);
+  for (const preset of ["wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"]) {
+    const n = CATALOG.filter((id) => matchPreset(id, preset)).length;
+    if (n === 0) fail(`catalog.js: preset "${preset}" matches nothing in the catalogue`);
+    if (n > 270) fail(`catalog.js: preset "${preset}" matches ${n} ids, over the 270 slot limit`);
+  }
+  ok(`catalogue ${CATALOG.length} ids, every preset fits 270 slots`);
+}
 
 // ---------------------------------------------------------------------------
 console.log(`lint ${path.relative(process.cwd(), ROOT) || "."}`);

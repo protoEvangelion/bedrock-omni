@@ -1,19 +1,30 @@
 import { EnchantmentTypes, EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
-import { applyPickup, defaultConfig, groupOf, inGroup, presetLabel, prettyId } from "./boxdata.js";
+import { CATALOG } from "./catalog.js";
+import { applyPickup, defaultConfig, groupOf, inGroup, matchPreset, presetLabel, prettyId } from "./boxdata.js";
 
 // ---------------------------------------------------------------------------
 // Aether Backpack
 //
 // Wearable chest item that doubles as the Aether jetpack (flight.js checks the
 // same chest slot) and as a lamp (lantern.js gives night vision while worn).
-// Storage is virtual and unlimited: a JSON count map in a player dynamic
-// property, viewed through group pages (27 per page), rules shared with the
-// Storage Box presets (group / ignore / max / delete unmatched).
+//
+// Two separate screens:
+//   Backpack  - what it holds (view + withdraw), 27 per page
+//   Rules     - what it collects: one list per group, 27 slots x 10 pages
+//
+// Storage budget: Bedrock allows 32,767 bytes per string dynamic property and
+// 128 KB in total per player. Contents are therefore hash-sharded across 12
+// properties (ut_bp_items_0..11) and capped at CONTENT_BUDGET bytes overall;
+// rules are stored as a preset + sparse exceptions per group, so a
+// preset-filled group costs no storage at all.
 // ---------------------------------------------------------------------------
 
-const ITEMS = "ut_bp_items";
+const ITEMS = "ut_bp_items"; // legacy single-property store (migrated on read)
+const ITEM_SHARD_PREFIX = "ut_bp_items_";
+const SHARDS = 12;
+const RULE_PREFIX = "ut_bp_rule_"; // + group index
 const CFG = "ut_bp_cfg";
 const VIEW = "ut_bp_view";
 const PAGE = "ut_bp_page";
@@ -21,8 +32,14 @@ const SORT = "ut_bp_sort";
 
 // Bedrock caps one string dynamic property at 32,767 bytes (UTF-8). Item ids
 // are ASCII so string length == byte length; keep a safety margin so a save
-// never throws and silently drops the whole backpack.
+// never throws and silently drops the whole shard.
 const MAX_ITEMS_JSON = 30000;
+// Self-imposed share of the 128 KB per-player dynamic property budget.
+const CONTENT_BUDGET = 90000;
+
+const PER_PAGE = 27;
+const MAX_PAGES = 10;
+const MAX_RULES = PER_PAGE * MAX_PAGES;
 
 export function isWearingBackpack(player) {
   try {
@@ -157,43 +174,202 @@ export function labelOfKey(key) {
 
 function getCounts(player) {
   try {
-    const raw = player.getDynamicProperty(ITEMS);
-    if (typeof raw === "string" && raw.length > 1) {
+    if (player.getDynamicProperty(ITEMS) !== undefined) migrateLegacy(player);
+  } catch {
+    /* ignore */
+  }
+  const out = {};
+  for (let i = 0; i < SHARDS; i++) Object.assign(out, readShard(player, i));
+  return out;
+}
+
+function parseCounts(raw) {
+  const out = {};
+  if (typeof raw === "string" && raw.length > 1) {
+    try {
       const obj = JSON.parse(raw);
       if (obj && typeof obj === "object") {
         // legacy / hand-edited data can hold strings, zeros or negatives;
         // keep only finite positive whole counts so totals stay numeric
-        const out = {};
         for (const [id, n] of Object.entries(obj)) {
           const v = Math.floor(Number(n));
           if (id && Number.isFinite(v) && v > 0) out[id] = v;
         }
-        return out;
       }
+    } catch {
+      /* ignore */
+    }
+  }
+  return out;
+}
+
+// FNV-1a: same key always lands in the same shard, so a pickup only reads and
+// writes one property instead of the whole backpack.
+function bucketOf(key) {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % SHARDS;
+}
+
+function readShard(player, i) {
+  try {
+    return parseCounts(player.getDynamicProperty(ITEM_SHARD_PREFIX + i));
+  } catch {
+    return {};
+  }
+}
+
+function writeShard(player, i, obj) {
+  const json = JSON.stringify(obj);
+  if (json.length > MAX_ITEMS_JSON) return false;
+  if (!Object.keys(obj).length) player.setDynamicProperty(ITEM_SHARD_PREFIX + i, undefined);
+  else player.setDynamicProperty(ITEM_SHARD_PREFIX + i, json);
+  return true;
+}
+
+/** Total bytes this player's dynamic properties use (-1 when unavailable). */
+function storageBytes(player) {
+  try {
+    if (typeof player.getDynamicPropertyTotalByteCount === "function") {
+      return player.getDynamicPropertyTotalByteCount();
     }
   } catch {
     /* ignore */
   }
-  return {};
+  return -1;
 }
 
-function saveCounts(player, counts) {
+/** Would adding n of key fit the shard and the player budget? "" if it would. */
+function canStore(player, key, n) {
   try {
-    const json = JSON.stringify(counts);
+    const shard = readShard(player, bucketOf(key));
+    const before = JSON.stringify(shard).length;
+    const json = JSON.stringify({ ...shard, [key]: (shard[key] ?? 0) + n });
+    if (json.length > MAX_ITEMS_JSON) return "shard";
+    const total = storageBytes(player);
+    if (total >= 0 && total + (json.length - before) > CONTENT_BUDGET) return "budget";
+    return "";
+  } catch {
+    return "error";
+  }
+}
+
+/** Add to the store. Returns "" on success or the reason it failed. */
+function addStored(player, key, n) {
+  try {
+    const reason = canStore(player, key, n);
+    if (reason) return reason;
+    const b = bucketOf(key);
+    const shard = readShard(player, b);
+    shard[key] = (shard[key] ?? 0) + n;
+    player.setDynamicProperty(ITEM_SHARD_PREFIX + b, JSON.stringify(shard));
+    return "";
+  } catch {
+    return "error";
+  }
+}
+
+/** Move a legacy single-property blob into the shards, once, merging with
+ * whatever is already in the shards (pickups can land there first). */
+function migrateLegacy(player) {
+  try {
+    const raw = player.getDynamicProperty(ITEMS);
+    if (raw === undefined) return;
+    const legacy = parseCounts(raw);
+    const add = Array.from({ length: SHARDS }, () => ({}));
+    for (const [key, n] of Object.entries(legacy)) {
+      const s = add[bucketOf(key)];
+      s[key] = (s[key] ?? 0) + n;
+    }
+    let ok = true;
+    for (let i = 0; i < SHARDS; i++) {
+      const keys = Object.keys(add[i]);
+      if (!keys.length) continue;
+      const cur = readShard(player, i);
+      for (const key of keys) cur[key] = Math.max(cur[key] ?? 0, add[i][key]);
+      if (!writeShard(player, i, cur)) ok = false;
+    }
+    if (ok) player.setDynamicProperty(ITEMS, undefined);
+    else player?.sendMessage("\u00a7cBackpack storage could not be migrated - using the old data");
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rules: a group is a preset plus sparse exceptions, so a group filled by its
+// preset costs no storage at all. Only hand edits (add / remove) are saved,
+// one small property per group: ut_bp_rule_<index> = { a: [added], r: [removed] }.
+// ---------------------------------------------------------------------------
+
+function rulesOf(player, index) {
+  try {
+    const raw = player.getDynamicProperty(RULE_PREFIX + index);
+    if (typeof raw === "string") {
+      const obj = JSON.parse(raw);
+      const a = Array.isArray(obj?.a) ? obj.a.filter((x) => typeof x === "string") : [];
+      const r = Array.isArray(obj?.r) ? obj.r.filter((x) => typeof x === "string") : [];
+      return { a: [...new Set(a)], r: [...new Set(r)] };
+    }
+  } catch {
+    /* ignore */
+  }
+  return { a: [], r: [] };
+}
+
+function saveRules(player, index, rules) {
+  try {
+    if (!rules.a.length && !rules.r.length) {
+      player.setDynamicProperty(RULE_PREFIX + index, undefined);
+      return true;
+    }
+    const json = JSON.stringify({ a: rules.a, r: rules.r });
     if (json.length > MAX_ITEMS_JSON) {
-      player?.sendMessage("\u00a7cBackpack storage is full - nothing was saved");
+      player.sendMessage("\u00a7cThis group's rule list is too big to save");
       return false;
     }
-    player.setDynamicProperty(ITEMS, json);
+    player.setDynamicProperty(RULE_PREFIX + index, JSON.stringify({ a: rules.a, r: rules.r }));
     return true;
-  } catch (err) {
-    try {
-      player?.sendMessage(`\u00a7cCould not save the backpack: ${err}`);
-    } catch {
-      /* ignore */
-    }
+  } catch {
     return false;
   }
+}
+
+function isRuleMember(group, rules, id) {
+  if (rules.a.includes(id)) return true;
+  if (rules.r.includes(id)) return false;
+  return !!group.preset && group.preset !== "custom" && matchPreset(id, group.preset);
+}
+
+const memberCache = new Map();
+
+/** Resolve a group's visible rule list (catalogue order is applied by the UI). */
+function effectiveGroup(group, rules) {
+  const sig = `${group.preset}|${rules.a.join(",")}|${rules.r.join(",")}`;
+  let items = memberCache.get(sig);
+  if (!items) {
+    const set = new Set(rules.a);
+    if (group.preset && group.preset !== "custom" && group.preset !== "all") {
+      for (const id of CATALOG) if (matchPreset(id, group.preset)) set.add(id);
+    }
+    for (const id of rules.r) set.delete(id);
+    items = [...set];
+    if (memberCache.size > 64) memberCache.clear();
+    memberCache.set(sig, items);
+  }
+  // `removed` lets inGroup still match preset ids that are not in the catalogue
+  return { name: group.name, preset: group.preset, items, removed: rules.r };
+}
+
+/** Config with every group resolved, for inGroup / rule matching. */
+function hydrateCfg(player, cfg) {
+  return {
+    ...cfg,
+    groups: cfg.groups.map((g, i) => effectiveGroup(g, rulesOf(player, i))),
+  };
 }
 
 function heldItem(player) {
@@ -225,6 +401,22 @@ function getCfg(player) {
         for (const g of defaultConfig().groups) {
           if (!parsed.groups.some((x) => x.name === g.name || x.preset === g.preset)) parsed.groups.push(g);
         }
+        // older saves keep their extra rule ids in group.items; move them into
+        // the delta store (preset + added - removed) and drop the field
+        let migrated = false;
+        parsed.groups.forEach((g, i) => {
+          if (!Object.prototype.hasOwnProperty.call(g, "items")) return;
+          const items = Array.isArray(g.items) ? g.items.filter((x) => typeof x === "string") : [];
+          delete g.items;
+          migrated = true;
+          if (!items.length) return;
+          const rules = rulesOf(player, i);
+          const preset = g.preset && g.preset !== "custom" ? g.preset : "";
+          const extra = preset ? items.filter((id) => !matchPreset(id, preset)) : items;
+          rules.a = [...new Set([...rules.a, ...extra])];
+          saveRules(player, i, rules);
+        });
+        if (migrated) saveCfg(player, parsed);
         return parsed;
       }
     }
@@ -301,7 +493,7 @@ function summary(player, cfg) {
 }
 
 async function pageMenu(player) {
-  const cfg = getCfg(player);
+  const cfg = hydrateCfg(player, getCfg(player));
   const view = getView(player);
   const counts = getCounts(player);
   const sort = getSort(player);
@@ -309,11 +501,10 @@ async function pageMenu(player) {
     Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view)),
     sort.id,
   );
-  const perPage = 27;
-  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
   let page = Math.min(getPage(player), pages - 1);
   setPage(player, page);
-  const slice = rows.slice(page * perPage, (page + 1) * perPage);
+  const slice = rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
 
   const body = `${summary(player, cfg)}\nPage ${page + 1}/${pages}`;
   const form = new ActionFormData()
@@ -359,8 +550,9 @@ async function pageMenu(player) {
 
 function withdraw(player, key) {
   try {
-    const counts = getCounts(player);
-    const have = counts[key] ?? 0;
+    const b = bucketOf(key);
+    const shard = readShard(player, b);
+    const have = shard[key] ?? 0;
     if (have <= 0) return;
     const { typeId } = parseKey(key);
     let max = 64;
@@ -380,9 +572,9 @@ function withdraw(player, key) {
     }
     const moved = take - left;
     if (moved > 0) {
-      counts[key] = have - moved;
-      if (counts[key] <= 0) delete counts[key];
-      saveCounts(player, counts);
+      shard[key] = have - moved;
+      if (shard[key] <= 0) delete shard[key];
+      writeShard(player, b, shard);
       player.sendMessage(`\u00a7aTook \u00a7f${labelOfKey(key)} x${moved}\u00a7a`);
     } else {
       player.sendMessage("\u00a7eInventory full");
@@ -396,45 +588,28 @@ async function groupsMenu(player) {
   const cfg = getCfg(player);
   const form = new ActionFormData()
     .title("Backpack - Groups")
-    .body(`Groups are the view filter and what the backpack collects.\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})${g.items?.length ? ` +${g.items.length}` : ""}`).join("\n")}`)
+    .body(
+      `Groups decide what the backpack collects.\n\n${cfg.groups
+        .map((g, i) => `- ${g.name} (${presetLabel(g.preset)}) ${ruleCount(player, g, i)}`)
+        .join("\n")}`,
+    )
     .button("New group")
-    .button("Add held item to group")
+    .button("Edit rules")
     .button("Back");
   const res = await form.show(player);
   if (res.canceled || res.selection === 2) return settingsMenu(player);
-  if (res.selection === 1) {
-    const held = heldItem(player);
-    if (!held || held.typeId === IDS.backpack) {
-      player.sendMessage("\u00a7eHold the item you want to add to a group first");
-      return settingsMenu(player);
-    }
-    const pick = new ActionFormData().title("Add held item to group").body(`Item: \u00a7f${prettyId(held.typeId)}`);
-    for (const g of cfg.groups) pick.button(g.name);
-    pick.button("Back");
-    const pres = await pick.show(player);
-    if (pres.canceled || pres.selection >= cfg.groups.length) return settingsMenu(player);
-    const g = cfg.groups[pres.selection];
-    g.items = Array.isArray(g.items) ? g.items : [];
-    if (inGroup(held.typeId, g)) {
-      player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already in \u00a7f${g.name}`);
-    } else {
-      g.items.push(held.typeId);
-      saveCfg(player, cfg);
-      player.sendMessage(`\u00a7aAdded \u00a7f${prettyId(held.typeId)}\u00a7a to group \u00a7f${g.name}`);
-    }
-    return settingsMenu(player);
-  }
+  if (res.selection === 1) return rulesGroupsMenu(player);
   const modal = new ModalFormData()
     .title("New group")
     .textField("Group name", "e.g. Building")
-    .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
   const res2 = await modal.show(player);
   if (!res2.canceled) {
     const values = res2.formValues ?? [];
     const name = String(values[0] ?? "").trim();
     const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
     if (name && !cfg.groups.some((g) => g.name === name)) {
-      cfg.groups.push({ name, preset, items: [] });
+      cfg.groups.push({ name, preset });
       saveCfg(player, cfg);
       player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
     } else if (!name) {
@@ -444,6 +619,280 @@ async function groupsMenu(player) {
     }
   }
   return settingsMenu(player);
+}
+
+// ---------------------------------------------------------------------------
+// Rules screen: what a group collects, 27 slots per page, 10 pages max
+// (270 items). A row can be tapped to remove it; "+ Add item" adds from the
+// hand, from a preset, or by browsing the catalogue.
+// ---------------------------------------------------------------------------
+
+function ruleCount(player, group, index) {
+  if (group.preset === "all") return "everything";
+  return `${effectiveGroup(group, rulesOf(player, index)).items.length} items`;
+}
+
+function prettySort(ids) {
+  return [...ids].sort((a, b) => prettyId(a).localeCompare(prettyId(b)) || a.localeCompare(b));
+}
+
+const PRESET_CHOICES = [
+  ["wood", "Wood"],
+  ["gems", "Gems"],
+  ["ores", "Ores"],
+  ["food", "Food"],
+  ["misc", "Misc"],
+  ["build", "Build / Redstone"],
+  ["tools", "Tools"],
+  ["blocks", "Blocks"],
+  ["all", "All items"],
+];
+
+function letterOf(id) {
+  const c = prettyId(id).charAt(0).toUpperCase();
+  return c >= "A" && c <= "Z" ? c : "#";
+}
+
+/** Show a list of { label, run } rows and dispatch the click. */
+async function showRows(player, form, rows) {
+  for (const r of rows) form.button(r.label);
+  const res = await form.show(player);
+  if (res.canceled) return undefined;
+  return rows[res.selection]?.run?.();
+}
+
+async function rulesGroupsMenu(player) {
+  const cfg = getCfg(player);
+  const form = new ActionFormData()
+    .title("Rules")
+    .body(
+      "Rules decide what the backpack and the Storage Box collect.\n\nEach group is a list of 27 slots x 10 pages = 270 items. Tap a group to see and edit its list.\n\u00a77A preset group costs no storage; only your own add/remove edits are saved.",
+    );
+  const rows = cfg.groups.map((g, i) => ({
+    label: `${g.name}  \u00a77(${ruleCount(player, g, i)})`,
+    run: () => rulesPage(player, i, 0),
+  }));
+  rows.push({ label: "Back", run: () => groupMenu(player) });
+  return showRows(player, form, rows);
+}
+
+async function rulesPage(player, gi, page) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
+  if (group.preset === "all") return rulesAllPage(player, gi);
+  const rules = rulesOf(player, gi);
+  const members = prettySort(effectiveGroup(group, rules).items);
+  const pages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(members.length / PER_PAGE)));
+  const p = Math.min(Math.max(0, page), pages - 1);
+  const slice = members.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
+  const added = new Set(rules.a);
+  const body =
+    `${members.length} / ${MAX_RULES} slots used  |  page ${p + 1}/${pages}` +
+    `\n\u00a77Base rule: ${presetLabel(group.preset)}` +
+    `\n\u00a77Tap a slot to remove it from this group.`;
+  const form = new ActionFormData().title(`Rules - ${group.name} (${p + 1}/${pages})`).body(body);
+  const rows = [{ label: "+ Add item", run: () => addRuleMenu(player, gi) }];
+  for (const id of slice) {
+    rows.push({
+      label: prettyId(id) + (added.has(id) ? "  \u00a77(added)" : ""),
+      run: () => {
+        removeMember(player, gi, id);
+        return rulesPage(player, gi, p);
+      },
+    });
+  }
+  if (p > 0) rows.push({ label: "<< Previous page", run: () => rulesPage(player, gi, p - 1) });
+  if (pages > 1) {
+    rows.push({
+      label: `Pages (${p + 1}/${pages})`,
+      run: () => {
+        const jump = new ActionFormData().title(`Rules - ${group.name} pages`);
+        const picks = [];
+        for (let i = 0; i < pages; i++) {
+          const from = i * PER_PAGE + 1;
+          const to = Math.min(members.length, (i + 1) * PER_PAGE);
+          picks.push({ label: `Page ${i + 1}  \u00a77(slots ${from}-${to})`, run: () => rulesPage(player, gi, i) });
+        }
+        picks.push({ label: "Back", run: () => rulesPage(player, gi, p) });
+        return showRows(player, jump, picks);
+      },
+    });
+  }
+  if (p < pages - 1) rows.push({ label: "Next page >>", run: () => rulesPage(player, gi, p + 1) });
+  rows.push({ label: "Back", run: () => rulesGroupsMenu(player) });
+  return showRows(player, form, rows);
+}
+
+async function rulesAllPage(player, gi) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  const form = new ActionFormData()
+    .title(`Rules - ${group.name}`)
+    .body("This group collects \u00a7fevery item\u00a7r, so it has no fixed list.\n\u00a77Pick a base rule to give it a list you can edit.");
+  return showRows(player, form, [
+    { label: "Change base rule", run: () => presetPicker(player, gi) },
+    { label: "Back", run: () => rulesGroupsMenu(player) },
+  ]);
+}
+
+async function addRuleMenu(player, gi) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
+  const form = new ActionFormData()
+    .title(`Add to ${group.name}`)
+    .body(`${ruleCount(player, group, gi)} in this group.`);
+  return showRows(player, form, [
+    {
+      label: "Add held item",
+      run: () => {
+        const held = heldItem(player);
+        if (!held) {
+          player.sendMessage("\u00a7eHold the item you want to add first");
+          return addRuleMenu(player, gi);
+        }
+        addMember(player, gi, held.typeId);
+        return rulesPage(player, gi, 0);
+      },
+    },
+    { label: "Fill from preset", run: () => presetPicker(player, gi) },
+    { label: "Browse all items", run: () => browseLetters(player, gi) },
+    { label: "Back", run: () => rulesPage(player, gi, 0) },
+  ]);
+}
+
+async function presetPicker(player, gi) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  const form = new ActionFormData()
+    .title(`Base rule - ${group.name}`)
+    .body("Filling from a preset replaces this group's list with every catalogue item the preset matches. Your own add/remove edits are cleared.");
+  const rows = PRESET_CHOICES.map(([preset, label]) => ({
+    label,
+    run: () => {
+      const count = preset === "all" ? "everything" : `${CATALOG.filter((id) => matchPreset(id, preset)).length} items`;
+      group.preset = preset;
+      saveCfg(player, cfg);
+      saveRules(player, gi, { a: [], r: [] });
+      player.sendMessage(`\u00a7a${group.name} now collects \u00a7f${label}\u00a7a (${count})`);
+      return rulesPage(player, gi, 0);
+    },
+  }));
+  rows.push({ label: "Back", run: () => addRuleMenu(player, gi) });
+  return showRows(player, form, rows);
+}
+
+async function browseLetters(player, gi) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
+  const rules = rulesOf(player, gi);
+  const groups = new Map();
+  for (const id of CATALOG) {
+    if (isRuleMember(group, rules, id)) continue;
+    const L = letterOf(id);
+    if (!groups.has(L)) groups.set(L, 0);
+    groups.set(L, groups.get(L) + 1);
+  }
+  const form = new ActionFormData()
+    .title(`Add to ${group.name} - browse`)
+    .body(`${ruleCount(player, group, gi)} in this group. Pick a letter.`);
+  const rows = [...groups.keys()].sort().map((L) => ({
+    label: `${L}  \u00a77(${groups.get(L)})`,
+    run: () => browseList(player, gi, L, 0),
+  }));
+  rows.push({ label: "Back", run: () => addRuleMenu(player, gi) });
+  return showRows(player, form, rows);
+}
+
+async function browseList(player, gi, letter, page) {
+  const cfg = getCfg(player);
+  const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
+  const rules = rulesOf(player, gi);
+  const rowsAll = prettySort(CATALOG.filter((id) => letterOf(id) === letter && !isRuleMember(group, rules, id)));
+  const pages = Math.max(1, Math.ceil(rowsAll.length / PER_PAGE));
+  const p = Math.min(Math.max(0, page), pages - 1);
+  const slice = rowsAll.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
+  const full = group.preset !== "all" && effectiveGroup(group, rules).items.length >= MAX_RULES;
+  const form = new ActionFormData()
+    .title(`Add to ${group.name} - ${letter} (${p + 1}/${pages})`)
+    .body(
+      full
+        ? `\u00a7cThis group is full (${MAX_RULES} slots). Remove something first.`
+        : `${ruleCount(player, group, gi)} in this group. Tap an item to add it.`,
+    );
+  const rows = slice.map((id) => ({
+    label: `+ ${prettyId(id)}`,
+    run: () => {
+      addMember(player, gi, id);
+      return browseList(player, gi, letter, p);
+    },
+  }));
+  if (p > 0) rows.push({ label: "<< Previous page", run: () => browseList(player, gi, letter, p - 1) });
+  if (p < pages - 1) rows.push({ label: "Next page >>", run: () => browseList(player, gi, letter, p + 1) });
+  rows.push({ label: "Back", run: () => browseLetters(player, gi) });
+  return showRows(player, form, rows);
+}
+
+function addMember(player, gi, id) {
+  try {
+    const cfg = getCfg(player);
+    const group = cfg.groups[gi];
+    if (!group) return false;
+    if (id === IDS.backpack) {
+      player.sendMessage("\u00a7eThe backpack itself cannot be a rule");
+      return false;
+    }
+    const rules = rulesOf(player, gi);
+    if (isRuleMember(group, rules, id)) {
+      player.sendMessage(`\u00a7e${prettyId(id)} is already in \u00a7f${group.name}`);
+      return false;
+    }
+    if (group.preset !== "all" && effectiveGroup(group, rules).items.length >= MAX_RULES) {
+      player.sendMessage(`\u00a7e${group.name} is full (${MAX_RULES} slots)`);
+      return false;
+    }
+    if (group.preset !== "custom" && matchPreset(id, group.preset)) {
+      // was removed from the preset list: restoring it is cheaper than adding it
+      rules.r = rules.r.filter((x) => x !== id);
+    } else {
+      rules.a = [...new Set([...rules.a, id])];
+      rules.r = rules.r.filter((x) => x !== id);
+    }
+    if (saveRules(player, gi, rules)) {
+      player.sendMessage(`\u00a7aAdded \u00a7f${prettyId(id)}\u00a7a to \u00a7f${group.name}`);
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
+function removeMember(player, gi, id) {
+  try {
+    const cfg = getCfg(player);
+    const group = cfg.groups[gi];
+    if (!group) return false;
+    if (!isRuleMember(group, rulesOf(player, gi), id)) return false;
+    const rules = rulesOf(player, gi);
+    if (rules.a.includes(id)) {
+      rules.a = rules.a.filter((x) => x !== id);
+    } else if (group.preset && group.preset !== "custom" && matchPreset(id, group.preset)) {
+      if (!rules.r.includes(id)) rules.r = [...rules.r, id];
+    } else {
+      return false;
+    }
+    if (saveRules(player, gi, rules)) {
+      player.sendMessage(`\u00a7bRemoved \u00a7f${prettyId(id)}\u00a7b from \u00a7f${group.name}`);
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
 }
 
 async function settingsMenu(player) {
@@ -525,13 +974,15 @@ async function groupMenu(player) {
     .body(`${summary(player, cfg)}\n\u00a7eActive group: \u00a7f${active === "all" ? "All items" : active}`);
   form.button(`All items${active === "all" ? "  \u00a7a(active)" : ""}`);
   for (const g of cfg.groups) form.button(`${g.name}${active === g.name ? "  \u00a7a(active)" : ""}`);
+  form.button("Rules");
   form.button("Settings");
   form.button("Close");
   const res = await form.show(player);
   if (res.canceled) return;
-  const settingsIndex = 1 + cfg.groups.length;
-  if (res.selection === settingsIndex + 1) return;
-  if (res.selection === settingsIndex) return settingsMenu(player);
+  const rulesIndex = 1 + cfg.groups.length;
+  if (res.selection === rulesIndex + 2) return;
+  if (res.selection === rulesIndex + 1) return settingsMenu(player);
+  if (res.selection === rulesIndex) return rulesGroupsMenu(player);
   const view = res.selection === 0 ? "all" : cfg.groups[res.selection - 1]?.name;
   if (!view) return;
   setView(player, view);
@@ -561,24 +1012,31 @@ function onPickup(event) {
     if (!stack) return;
 
     const cfg = getCfg(player);
-    const counts = getCounts(player);
-    // rules (group / ignore / cap) are per item type, storage keys per variant
-    const totals = {};
-    for (const [k, n] of Object.entries(counts)) {
-      const t = typeOfKey(k);
-      totals[t] = (totals[t] ?? 0) + n;
+    const typeId = stack.typeId;
+    // rules (group / ignore / cap) are per item type, storage keys per variant.
+    // Totals are only needed when a cap applies to this type, which keeps the
+    // common pickup down to one rule read plus one shard read/write.
+    let decision;
+    if (cfg.max && Number.isFinite(cfg.max[typeId])) {
+      const counts = getCounts(player);
+      const totals = {};
+      for (const [k, n] of Object.entries(counts)) {
+        const t = typeOfKey(k);
+        totals[t] = (totals[t] ?? 0) + n;
+      }
+      decision = applyPickup({ items: totals }, hydrateCfg(player, cfg), typeId, stack.amount);
+    } else {
+      decision = applyPickup({ items: {} }, hydrateCfg(player, cfg), typeId, stack.amount);
     }
-    const decision = applyPickup({ items: totals }, cfg, stack.typeId, stack.amount);
     if (decision.pass > 0) return;
 
     const itemEntityId = event.item.id;
-    const typeId = stack.typeId;
     const key = keyOfStack(stack);
     const store = decision.store;
     const destroy = decision.destroy;
     // over the cap: pass the whole pickup to the player's inventory instead of
     // destroying it (nothing is deleted unless deleteUnmatched says so)
-    if (destroy > 0 && groupOf(typeId, cfg)) {
+    if (destroy > 0 && groupOf(typeId, hydrateCfg(player, cfg))) {
       try {
         player.sendMessage(
           `\u00a7eBackpack cap reached for \u00a7f${prettyId(typeId)}\u00a7e (cap \u00a7f${cfg.max?.[typeId] ?? 0}\u00a7e) - left in your inventory`,
@@ -588,12 +1046,16 @@ function onPickup(event) {
       }
       return;
     }
-    // refuse to start a store that would not fit in the dynamic property
+    // refuse to start a store that would not fit in the shard / player budget
     if (store > 0) {
-      const projected = { ...counts, [key]: (counts[key] ?? 0) + store };
-      if (JSON.stringify(projected).length > MAX_ITEMS_JSON) {
+      const reason = canStore(player, key, store);
+      if (reason) {
         try {
-          player.sendMessage("\u00a7cBackpack storage is full - item left in your inventory");
+          player.sendMessage(
+            reason === "error"
+              ? "\u00a7cCould not save the backpack - item left in your inventory"
+              : "\u00a7cBackpack storage is full - item left in your inventory",
+          );
         } catch {
           /* ignore */
         }
@@ -620,11 +1082,7 @@ function onPickup(event) {
             ent.remove();
           }
         }
-        if (store > 0) {
-          const c = getCounts(player);
-          c[key] = (c[key] ?? 0) + store;
-          saveCounts(player, c);
-        }
+        if (store > 0) addStored(player, key, store);
       } catch (err) {
         try {
           console.warn(`[backpack] pickup apply failed: ${err}`);
@@ -674,7 +1132,9 @@ export function initBackpack() {
           const stacks = Object.entries(counts).filter(([, n]) => n > 0);
           try {
             console.log(
-              `[backpack] info ${p.name}: worn=${isWearingBackpack(p)} view=${getView(p)} page=${getPage(p)} types=${stacks.length} total=${stacks.reduce((s, [, n]) => s + n, 0)} collector=${cfg.collector} deleteUnmatched=${cfg.deleteUnmatched} groups=${cfg.groups.length} top=${stacks
+              `[backpack] info ${p.name}: worn=${isWearingBackpack(p)} view=${getView(p)} page=${getPage(p)} types=${stacks.length} total=${stacks.reduce((s, [, n]) => s + n, 0)} bytes=${storageBytes(p)} collector=${cfg.collector} deleteUnmatched=${cfg.deleteUnmatched} groups=${cfg.groups.length} rules=${cfg.groups
+                .map((g, i) => `${g.name}:${ruleCount(p, g, i)}`)
+                .join("/")} top=${stacks
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 6)
                 .map(([k, v]) => `${labelOfKey(k)}:${v}`)

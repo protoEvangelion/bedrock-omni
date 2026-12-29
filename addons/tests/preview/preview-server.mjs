@@ -378,6 +378,15 @@ export class MockPlayer {
     if (v === undefined) this.props.delete(k);
     else this.props.set(k, v);
   }
+  // Same accounting as Bedrock: key bytes + value bytes per property.
+  getDynamicPropertyTotalByteCount() {
+    let total = 0;
+    for (const [k, v] of this.props) {
+      const text = typeof v === "string" ? v : JSON.stringify(v);
+      total += String(k).length + String(text ?? "").length;
+    }
+    return total;
+  }
   sendMessage(text) {
     state.messages.push({ player: this.name, text });
   }
