@@ -70,7 +70,7 @@ const SLOT_NEXT = 74;
 // resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
 const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
 const ICON_BACK = "textures/blocks/chest_side";
-const ICON_SEARCH = "textures/items/compass";
+const ICON_SEARCH = iconFor("minecraft:spyglass");
 
 
 export function isWearingBackpack(player) {
