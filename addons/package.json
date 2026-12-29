@@ -9,7 +9,7 @@
     "art": "node tools/gen-art.mjs",
     "validate": "node tools/validate.mjs",
     "test": "node tests/run.mjs",
-    "preview": "node tests/preview/server.mjs",
+    "preview": "node tools/gen-model-shots.mjs && node tests/preview/server.mjs",
     "preview:test": "node tests/preview/run-preview.mjs && node tests/preview/run-world.mjs && node tests/preview/run-backpack.mjs",
     "bench": "node tests/bench.mjs",
     "build": "node tools/build.mjs",
@@ -17,7 +17,8 @@
     "open": "node tools/open.mjs",
     "ship": "node tools/validate.mjs && node tests/run.mjs && node tools/build.mjs && node tools/apply.mjs",
     "watch": "node tools/watch.mjs",
-    "bds": "node tools/bds.mjs"
+    "bds": "node tools/bds.mjs",
+    "preview:shots": "node tools/gen-model-shots.mjs"
   },
   "devDependencies": {
     "@minecraft/server": "2.12.0"

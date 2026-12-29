@@ -10,10 +10,12 @@ import { register } from "node:module";
 
 register("./preview-loader.mjs", import.meta.url);
 const harness = await import("./harness.mjs");
+const storybook = await import("./storybook.mjs");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rpDir = path.resolve(here, "../../utils/rp");
 const vanillaCache = path.resolve(here, ".cache/vanilla");
+const modelShots = path.resolve(here, ".cache/models");
 const publicDir = path.join(here, "public");
 const port = Number(process.env.PREVIEW_PORT || 8790);
 
@@ -85,6 +87,27 @@ const server = http.createServer(async (req, res) => {
         }
       }
       return send(res, 404, "not found", "text/plain");
+    }
+    if (req.method === "GET" && url.pathname.startsWith("/shots/")) {
+      const rel = decodeURIComponent(url.pathname.slice(7));
+      const file = path.resolve(modelShots, rel);
+      if (!file.startsWith(modelShots) || !fs.existsSync(file)) return send(res, 404, "not found", "text/plain");
+      return send(res, 200, fs.readFileSync(file), "image/png");
+    }
+    if (req.method === "GET" && url.pathname === "/api/objects") {
+      return send(res, 200, JSON.stringify(storybook.objectsIndex()));
+    }
+    // Lazy screen open: replay the screen's action sequence, return the form.
+    if (req.method === "POST" && url.pathname === "/api/open") {
+      const body = await readBody(req);
+      const screen = storybook.findScreen(body.object, body.screen);
+      if (!screen) return send(res, 404, JSON.stringify({ error: "unknown screen" }));
+      for (const step of screen.steps) {
+        harness.previewAction(step);
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await new Promise((r) => setTimeout(r, 40));
+      return send(res, 200, JSON.stringify({ state: harness.previewState() }));
     }
     if (req.method === "GET" && url.pathname === "/api/state") {
       return send(res, 200, JSON.stringify(harness.previewState()));
