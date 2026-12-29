@@ -129,6 +129,393 @@
             }
         ]
     },
+    // ---------------------------------------------------------------------
+    // AAA Utils 66 layout: 12 x 5 item slots + a row of six text buttons
+    // (form buttons 60..65). Title marker: "§c§h§e§s§t§6§6".
+    // ---------------------------------------------------------------------
+    "bp_template": {
+        "type": "panel",
+        "size": [
+            "100%c",
+            "100%c"
+        ],
+        "bindings": [
+            {
+                "binding_name": "#title_text",
+                "binding_type": "global"
+            },
+            {
+                "binding_type": "view",
+                "source_property_name": "(not ((#title_text - $condition) = #title_text))",
+                "target_property_name": "#visible"
+            }
+        ],
+        "controls": [
+            {
+                "background": {
+                    "type": "image",
+                    "texture": "$border_and_background_texture",
+                    "layer": 0,
+                    "size": [
+                        "100%c + 14px",
+                        "100%c + 11px"
+                    ],
+                    "controls": [
+                        {
+                            "container": {
+                                "type": "panel",
+                                "size": [
+                                    "100%c",
+                                    "100%c"
+                                ],
+                                "controls": [
+                                    {
+                                        "stack": {
+                                            "type": "stack_panel",
+                                            "orientation": "vertical",
+                                            "size": [
+                                                "216px",
+                                                "100%c"
+                                            ],
+                                            "controls": [
+                                                {
+                                                    "gap@common.empty_panel": {
+                                                        "size": [
+                                                            "100%",
+                                                            6
+                                                        ],
+                                                        "controls": [
+                                                            {
+                                                                "close_button@common.close_button": {
+                                                                    "$close_button_offset": [
+                                                                        5,
+                                                                        -3
+                                                                    ]
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "text@chest_ui.chest_label": {}
+                                                },
+                                                {
+                                                    "grid@chest_ui.grid_items": {
+                                                        "grid_dimensions": [
+                                                            12,
+                                                            5
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "controls@chest_ui.bp_controls_row": {}
+                                                },
+                                                {
+                                                    "gap2@common.empty_panel": {
+                                                        "size": [
+                                                            0,
+                                                            1
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "inventory_label@chest_ui_inventory_system.inventory_label": {}
+                                                },
+                                                {
+                                                    "inventory_items@chest_ui_inventory_system.inventory_items": {}
+                                                },
+                                                {
+                                                    "gap3@common.empty_panel": {
+                                                        "size": [
+                                                            0,
+                                                            3
+                                                        ],
+                                                        "ignored": "(not $show_inventory)"
+                                                    }
+                                                },
+                                                {
+                                                    "hotbar_items@chest_ui_inventory_system.hotbar_items": {}
+                                                }
+                                            ]
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "bp_controls_row": {
+        "type": "stack_panel",
+        "orientation": "horizontal",
+        "size": [
+            "100%",
+            18
+        ],
+        "collection_name": "form_buttons",
+        "controls": [
+            {
+                "0@chest_ui.bp_text_button": {
+                    "collection_index": 60,
+                    "size": [
+                        26,
+                        18
+                    ]
+                }
+            },
+            {
+                "1@chest_ui.bp_text_button": {
+                    "collection_index": 61,
+                    "size": [
+                        46,
+                        18
+                    ]
+                }
+            },
+            {
+                "2@chest_ui.bp_text_button": {
+                    "collection_index": 62,
+                    "size": [
+                        40,
+                        18
+                    ]
+                }
+            },
+            {
+                "3@chest_ui.bp_text_button": {
+                    "collection_index": 63,
+                    "size": [
+                        52,
+                        18
+                    ]
+                }
+            },
+            {
+                "4@chest_ui.bp_text_button": {
+                    "collection_index": 64,
+                    "size": [
+                        26,
+                        18
+                    ]
+                }
+            },
+            {
+                "5@chest_ui.bp_text_button": {
+                    "collection_index": 65,
+                    "size": [
+                        26,
+                        18
+                    ]
+                }
+            }
+        ]
+    },
+    "bp_text_button": {
+        "type": "button",
+        "$pressed_button_name": "button.form_button_click",
+        "collection_name": "form_buttons",
+        "size": [
+            40,
+            18
+        ],
+        "bindings": [
+            {
+                "binding_name": "#null",
+                "binding_type": "collection",
+                "binding_condition": "none",
+                "binding_collection_name": "form_buttons"
+            },
+            {
+                "binding_name": "#null",
+                "binding_type": "collection_details",
+                "binding_collection_name": "form_buttons"
+            }
+        ],
+        "default_control": "bp_btn_default",
+        "hover_control": "bp_btn_hover",
+        "pressed_control": "bp_btn_pressed",
+        "controls": [
+            {
+                "default@chest_ui.bp_btn_default": {}
+            },
+            {
+                "hover@chest_ui.bp_btn_hover": {}
+            },
+            {
+                "pressed@chest_ui.bp_btn_pressed": {}
+            }
+        ]
+    },
+    "bp_btn_default": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "bg": {
+                    "type": "image",
+                    "texture": "textures/ui/button_borderless_light",
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "layer": 1,
+                    "alpha": 0.85
+                }
+            },
+            {
+                "txt": {
+                    "type": "label",
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "text": "#bp_label",
+                    "text_alignment": "center",
+                    "color": "$tool_tip_text",
+                    "shadow": true,
+                    "layer": 3,
+                    "anchor_from": "middle",
+                    "anchor_to": "middle",
+                    "bindings": [
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection",
+                            "binding_condition": "none",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection_details",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#form_button_text",
+                            "binding_type": "collection",
+                            "binding_collection_name": "form_buttons",
+                            "target_property_name": "#bp_label"
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "bp_btn_hover": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "bg": {
+                    "type": "image",
+                    "texture": "textures/ui/button_borderless_light",
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "layer": 1,
+                    "alpha": 1.0
+                }
+            },
+            {
+                "txt": {
+                    "type": "label",
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "text": "#bp_label",
+                    "text_alignment": "center",
+                    "color": "$title_text_color",
+                    "shadow": true,
+                    "layer": 3,
+                    "anchor_from": "middle",
+                    "anchor_to": "middle",
+                    "bindings": [
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection",
+                            "binding_condition": "none",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection_details",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#form_button_text",
+                            "binding_type": "collection",
+                            "binding_collection_name": "form_buttons",
+                            "target_property_name": "#bp_label"
+                        }
+                    ]
+                }
+            }
+        ]
+    },
+    "bp_btn_pressed": {
+        "type": "panel",
+        "size": [
+            "100%",
+            "100%"
+        ],
+        "controls": [
+            {
+                "bg": {
+                    "type": "image",
+                    "texture": "textures/ui/button_borderless_light",
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "layer": 1,
+                    "alpha": 0.6
+                }
+            },
+            {
+                "txt": {
+                    "type": "label",
+                    "size": [
+                        "100%",
+                        "100%"
+                    ],
+                    "text": "#bp_label",
+                    "text_alignment": "center",
+                    "color": "$tool_tip_text",
+                    "shadow": true,
+                    "layer": 3,
+                    "anchor_from": "middle",
+                    "anchor_to": "middle",
+                    "bindings": [
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection",
+                            "binding_condition": "none",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#null",
+                            "binding_type": "collection_details",
+                            "binding_collection_name": "form_buttons"
+                        },
+                        {
+                            "binding_name": "#form_button_text",
+                            "binding_type": "collection",
+                            "binding_collection_name": "form_buttons",
+                            "target_property_name": "#bp_label"
+                        }
+                    ]
+                }
+            }
+        ]
+    },
     // Add dynamic/custom sizing scales and edit forms.js -> sizes
     "chest_panel": {
         "type": "panel",
@@ -215,6 +602,12 @@
                     ],
                     "$condition": "§c§h§e§s§t§5§4",
                     "ignored": "$disable_54_slots_layout"
+                }
+            },
+            {
+                "66@chest_ui.bp_template": {
+                    "$condition": "§c§h§e§s§t§6§6",
+                    "ignored": "$disable_66_slots_layout"
                 }
             }
         ]
@@ -328,9 +721,6 @@
                 }
             },
             {
-                "durability_bar@chest_ui.durability_bar": {}
-            },
-            {
                 "non_renderer_item@chest_ui.non_renderer_item": {}
             }
         ]
@@ -353,14 +743,6 @@
                     "offset": [
                         1,
                         1
-                    ]
-                }
-            },
-            {
-                "durability_bar@chest_ui.durability_bar": {
-                    "offset": [
-                        0,
-                        -2.5
                     ]
                 }
             },
@@ -394,9 +776,6 @@
                     "layer": 4,
                     "bindings": "$aux_id"
                 }
-            },
-            {
-                "durability_bar@chest_ui.durability_bar": {}
             },
             {
                 "non_renderer_item@chest_ui.non_renderer_item": {}

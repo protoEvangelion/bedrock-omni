@@ -180,14 +180,16 @@ await step("box: grouped pickup lands in the box container sorted", async () => 
 });
 
 // ---------------------------------------------------------------- Backpack
-await step("backpack: open shows the group list and Settings", async () => {
+await step("backpack: open shows the group list (3 per row) and Settings", async () => {
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   const f = form();
-  assert.equal(f.kind, "action");
+  assert.equal(f.kind, "custom");
   assert.equal(f.title, "Backpack");
-  const labels = f.buttons.map((b) => b.text);
-  assert.equal(labels[0], "All items  \u00a7a(active)");
+  const rows = f.components.filter((c) => c.type === "row");
+  assert.ok(rows.every((r) => r.buttons.length <= 3), "3 buttons per row");
+  const labels = rows.flatMap((r) => r.buttons.map((b) => b.label));
+  assert.equal(labels[0], "All items *");
   assert.ok(labels.includes("Blocks"));
   assert.ok(labels.includes("Settings"));
   assert.equal(labels[labels.length - 1], "Close");
@@ -205,26 +207,26 @@ function chestOf() {
     return { slot, name: name.replace(/\u00a7r$/, ""), stack: m ? Number(m[1]) : 0, lore, icon: b.iconPath ?? null };
   });
 }
-const chestItems = () => chestOf().filter((s) => s.slot < 45 && s.icon);
+const chestItems = () => chestOf().filter((s) => s.slot < 60 && s.icon);
 const chestByName = (name) => chestOf().find((s) => s.name.startsWith(name));
 
 await step("backpack: selecting Gems filters the chest grid to gems with item icons", async () => {
-  await clickAction(2); // Gems
+  await clickGrid("Gems");
   const f = form();
   assert.equal(f.kind, "action", "contents renders as the chest form");
   assert.ok(String(f.title).includes("Backpack - Gems"), f.title);
-  assert.equal(f.buttons.length, 54, "54 slot chest layout");
-  assert.deepEqual(chestItems().map((s) => s.name), ["Diamond", "Redstone"]);
+  assert.equal(f.buttons.length, 66 + 36, "66 slot chest layout + inventory");
+  assert.deepEqual(chestItems().map((s) => s.name).sort(), ["Diamond", "Redstone"]);
   assert.equal(chestByName("Diamond").icon, "textures/items/diamond");
   assert.equal(chestByName("Redstone").stack, 30);
-  assert.ok(chestByName("Back to groups") && chestByName("Sort:") && chestByName("Search"), "control row");
+  assert.ok(chestByName("Groups") && chestByName("Sort") && chestByName("Search"), "control row");
 });
 
 await step("backpack: clicking a slot withdraws a stack and redraws the chest", async () => {
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
-  await clickAction(1); // Wood
+  await clickGrid("Wood");
   await clickAction(chestByName("Oak Log").slot);
   const s = snap();
   assert.equal(s.backpack.items["minecraft:oak_log"], 136, JSON.stringify(s.backpack.items));
@@ -237,7 +239,7 @@ await step("backpack: unstackable item comes out as one item", async () => {
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
-  await clickAction(7); // Tools
+  await clickGrid("Tools");
   const shears = chestByName("Shears");
   assert.ok(shears, JSON.stringify(chestItems().map((s) => s.name)));
   assert.equal(shears.stack, 1);
@@ -264,9 +266,9 @@ await step("backpack: 30 item types show as 30 icon slots in the chest grid", as
   await act({ type: "sneak", on: true });
   await act({ type: "button", button: "Jump" });
   assert.equal(form().title, "Backpack", "gesture opens the menu");
-  await clickAction(0); // All items
+  await clickGrid("All items");
   assert.equal(chestItems().length, 30, "30 item types on page 1");
-  assert.ok(chestByName("Page 1/1"), JSON.stringify(chestOf().map((s) => s.name)));
+  assert.ok(chestByName("1/1"), JSON.stringify(chestOf().map((s) => s.name)));
   assert.equal(chestItems().find((s) => s.name === "Bone").stack, 99, "corner number clamps at 99");
   assert.equal(Object.keys(snap().backpack.items).length, 30, "storage untouched by browsing");
 });
@@ -275,9 +277,8 @@ await step("backpack: settings toggle persists and collector off passes pickups"
   await act({ type: "form_cancel" });
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
+  await clickGrid("Settings");
   let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Settings"));
-  f = form();
   assert.equal(f.title, "Backpack - Settings");
   await clickAction(0); // collector off
   f = form();
@@ -293,11 +294,11 @@ await step("backpack: settings toggle persists and collector off passes pickups"
 await step("backpack: delete unmatched ON destroys ungrouped pickup", async () => {
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
-  let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Settings"));
+  await clickGrid("Settings");
   await clickAction(1); // delete unmatched ON
-  f = form();
+  let f = form();
   assert.equal(f.buttons[1].text, "Delete unmatched: ON");
+  f = form();
   await clickAction(f.buttons.findIndex((b) => b.text === "Back")); // Back
   await act({ type: "form_cancel" });
   const r = await act({ type: "pickup", typeId: "minecraft:poppy", amount: 1 });
@@ -323,10 +324,9 @@ await step("backpack: ignore held item lets the item pass to inventory", async (
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await act({ type: "equip_hand", typeId: "minecraft:poppy" });
+  await clickGrid("Settings");
   let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Settings"));
-  await clickAction(form().buttons.findIndex((b) => b.text === "Ignore held item"));
-  f = form();
+  await clickAction(f.buttons.findIndex((b) => b.text === "Ignore held item"));
   assert.ok(snap().messages.some((m) => m.text.includes("Ignoring") && m.text.includes("Poppy")));
   await clickAction(f.buttons.findIndex((b) => b.text === "Collector: ON"));
   await clickAction(form().buttons.findIndex((b) => b.text === "Delete unmatched: OFF"));
@@ -342,9 +342,9 @@ await step("backpack: max held item caps storage and leaves overflow in the inve
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await act({ type: "equip_hand", typeId: "minecraft:diamond" });
+  await clickGrid("Settings");
   let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Settings"));
-  await clickAction(form().buttons.findIndex((b) => b.text === "Max for held item"));
+  await clickAction(f.buttons.findIndex((b) => b.text === "Max for held item"));
   f = form();
   assert.equal(f.kind, "modal");
   await act({ type: "form_modal", values: ["5"] });
@@ -362,9 +362,9 @@ await step("backpack: create custom group and add held item to it", async () => 
   await act({ type: "reset" });
   await act({ type: "open_backpack" });
   await act({ type: "equip_hand", typeId: "minecraft:poppy" });
+  await clickGrid("Settings");
   let f = form();
-  await clickAction(f.buttons.findIndex((b) => b.text === "Settings"));
-  await clickAction(form().buttons.findIndex((b) => b.text.startsWith("Groups")));
+  await clickAction(f.buttons.findIndex((b) => b.text.startsWith("Groups")));
   f = form();
   assert.equal(f.title, "Backpack - Groups");
   await clickAction(f.buttons.findIndex((b) => b.text === "New group"));

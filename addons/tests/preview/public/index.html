@@ -38,6 +38,25 @@
   .field { margin: 6px 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
   .field input, .field select { background: #20252b; color: #eee; border: 1px solid #4a5160; padding: 6px; border-radius: 3px; }
   .empty { color: #6f7a86; font-size: 13px; padding: 18px 4px; text-align: center; }
+  /* ---- Minecraft-look form renderer ---- */
+  .mc-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .mc-panel { background: #c6c6c6; border: 2px solid #000; border-radius: 0; box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #555555; padding: 8px 10px 10px; image-rendering: pixelated; color: #3f3f3f; font-family: "Segoe UI", monospace; }
+  .mc-title { font-weight: 700; font-size: 13px; color: #3f3f3f; margin-bottom: 6px; letter-spacing: 0; }
+  .mc-grid { display: grid; gap: 0; }
+  .mc-slot { width: 18px; height: 18px; position: relative; background: #8b8b8b; box-shadow: inset 2px 2px 0 #373737, inset -2px -2px 0 #ffffff; cursor: pointer; padding: 0; border: 0; }
+  .mc-slot:hover { background: #c5c5c5; }
+  .mc-slot img { position: absolute; left: 1px; top: 1px; width: 16px; height: 16px; image-rendering: pixelated; pointer-events: none; }
+  .mc-slot .cnt { position: absolute; right: 1px; bottom: -1px; font-size: 10px; line-height: 10px; color: #fff; text-shadow: 1px 1px 0 #3f3f3f; font-weight: 700; pointer-events: none; }
+  .mc-gap { height: 6px; }
+  .mc-label { font-size: 11px; color: #3f3f3f; margin: 2px 0 3px; }
+  .mc-btns { display: flex; gap: 3px; margin-top: 5px; }
+  .mc-btn { height: 18px; padding: 0 4px; font-size: 11px; color: #fff; text-shadow: 1px 1px 0 #3f3f3f; background: linear-gradient(#7d7d7d, #6a6a6a); border: 1px solid #000; box-shadow: inset 1px 1px 0 #9a9a9a, inset -1px -1px 0 #4d4d4d; cursor: pointer; white-space: nowrap; overflow: hidden; font-family: inherit; }
+  .mc-btn:hover { background: linear-gradient(#9393c8, #7878b4); }
+  .mc-btn.blank { visibility: hidden; }
+  .mc-list { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+  .mc-list .mc-btn { height: 22px; font-size: 13px; text-align: center; }
+  #mctip { position: fixed; display: none; z-index: 50; background: #100010; border: 2px solid #2e0a6b; box-shadow: 0 0 0 2px #100010; color: #fff; font-size: 12px; padding: 4px 7px; pointer-events: none; max-width: 260px; white-space: pre-wrap; }
+  #mctip .sub { color: #aaaaaa; }
   .evbtns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .evbtns button { background: #263140; border: 1px solid #3b4c63; color: #d7e4f2; border-radius: 4px; padding: 6px 9px; font-size: 12px; cursor: pointer; }
   .evbtns button:hover { background: #33455c; }
@@ -140,16 +159,105 @@ function render(state) {
   else if (form.kind === "custom") renderCustom(host, form);
 }
 
+function strip(s) { return String(s ?? "").replace(/\u00a7./g, ""); }
+const CHEST_MARK = /^\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a7(\d)\u00a7(\d)\u00a7r/;
+
+function decodeSlot(b) {
+  const raw = String(b.text ?? "");
+  const m = /^stack#(\d+)dur#(\d+)\u00a7r([\s\S]*)$/.exec(raw);
+  if (!m) return { plain: true, name: raw, lore: [], stack: 0, icon: null, tip: raw };
+  const [name, ...lore] = m[3].split("\n");
+  const nm = name.replace(/\u00a7r$/, "");
+  return { plain: false, name: nm, lore, stack: Number(m[1]), icon: b.iconPath ?? null, tip: [nm, ...lore].map(strip).join("\n") };
+}
+
+function slotHtml(d, index, tipAttr) {
+  const icon = d.icon
+    ? `<img src="/rp/${esc(d.icon.replace(/^\/?/, ""))}.png" onerror="this.src='/rp/textures/ui/bp_unknown_item.png'">`
+    : "";
+  const cnt = !d.plain && d.stack > 1 ? `<span class="cnt">${d.stack}</span>` : "";
+  const tip = tipAttr || "";
+  return `<button class="mc-slot" onclick='ev({type:"form_action", index:${index}})' ${tip}>${icon}${cnt}</button>`;
+}
+
 function renderAction(host, form) {
-  let html = `<div class="ftitle">${esc(form.title)}</div>`;
-  if (form.body) html += `<div class="fbody">${esc(form.body)}</div>`;
+  const title = String(form.title ?? "");
+  const mark = CHEST_MARK.exec(title);
+  if (mark) return renderChest(host, form, mark);
+  let html = `<div class="mc-wrap"><div class="mc-panel"><div class="mc-title">${esc(strip(title))}</div>`;
+  if (form.body) html += `<div class="mc-label" style="white-space:pre-wrap">${esc(strip(form.body))}</div>`;
+  html += `<div class="mc-list">`;
   form.buttons.forEach((b, i) => {
-    const icon = b.iconPath ? `<img src="/rp/${esc(b.iconPath.replace(/^\/?/, ""))}" width="20" height="20" onerror="this.style.display='none'">` : "";
-    html += `<button class="fbtn" onclick='ev({type:"form_action", index:${i}})'>${icon}<span>${esc(b.text)}</span></button>`;
+    const icon = b.iconPath ? `<img src="/rp/${esc(b.iconPath.replace(/^\/?/, ""))}.png" style="width:16px;height:16px;image-rendering:pixelated" onerror="this.style.display='none'">` : "";
+    html += `<button class="mc-btn" onclick='ev({type:"form_action", index:${i}})'>${icon} ${esc(strip(b.text))}</button>`;
   });
-  html += `<button class="fbtn" style="margin-top:10px;background:#33383f" onclick='ev({type:"form_cancel"})'>Cancel</button>`;
+  html += `</div><div class="mc-btns"><button class="mc-btn" style="flex:1" onclick='ev({type:"form_cancel"})'>Cancel</button></div></div></div>`;
   host.innerHTML = html;
 }
+
+// Chest forms: 66 = AAA layout (12 x 5 slots + 6 text buttons + inventory),
+// 54 / 27 = stock chest grids.
+function renderChest(host, form, mark) {
+  const size = Number(mark[1] + mark[2]);
+  const cols = size === 66 ? 12 : 9;
+  const page = size === 66 ? 60 : size;
+  const slots = form.buttons.map(decodeSlot);
+  const title = strip(String(form.title).replace(CHEST_MARK, ""));
+  let html = `<div class="mc-wrap"><div class="mc-panel">`;
+  html += `<div class="mc-title">${esc(title)}</div>`;
+  html += `<div class="mc-grid" style="grid-template-columns:repeat(${cols},18px)">`;
+  for (let i = 0; i < page; i++) {
+    const d = slots[i] ?? { plain: true, name: "", icon: null, stack: 0, lore: [], tip: "" };
+    html += slotHtml(d, i, d.tip ? `onmouseenter="showTip(event,this)" data-tip="${esc(d.tip)}"` : "");
+  }
+  html += `</div>`;
+  if (size === 66) {
+    html += `<div class="mc-btns">`;
+    for (let i = 60; i < 66; i++) {
+      const d = slots[i];
+      const label = strip(d?.name ?? "").trim();
+      if (!label) {
+        html += `<button class="mc-btn blank" style="flex:1">.</button>`;
+        continue;
+      }
+      html += `<button class="mc-btn" style="flex:1" onclick='ev({type:"form_action", index:${i}})'>${esc(label)}</button>`;
+    }
+    html += `</div>`;
+  }
+  const inv = slots.slice(size);
+  if (inv.length >= 36) {
+    html += `<div class="mc-gap"></div><div class="mc-label">Inventory</div>`;
+    html += `<div class="mc-grid" style="grid-template-columns:repeat(9,18px)">`;
+    for (let i = 9; i < 36; i++) html += slotHtml(inv[i] ?? {}, size + i, inv[i] ? `onmouseenter="showTip(event,this)" data-tip="${esc(inv[i].tip)}"` : ``);
+    html += `</div><div class="mc-gap"></div><div class="mc-grid" style="grid-template-columns:repeat(9,18px)">`;
+    for (let i = 0; i < 9; i++) html += slotHtml(inv[i] ?? {}, size + i, inv[i] ? `onmouseenter="showTip(event,this)" data-tip="${esc(inv[i].tip)}"` : ``);
+    html += `</div>`;
+  }
+  html += `<div class="mc-btns"><button class="mc-btn" style="flex:1" onclick='ev({type:"form_cancel"})'>X</button></div></div></div>`;
+  host.innerHTML = html;
+}
+
+function showTip(e, el) {
+  const tip = document.getElementById("mctip") || Object.assign(document.body.appendChild(document.createElement("div")), { id: "mctip" });
+  const text = el.getAttribute("data-tip") || "";
+  const [first, ...rest] = text.split("\n");
+  tip.innerHTML = `<div>${esc(first)}</div>` + rest.map((l) => `<div class="sub">${esc(l)}</div>`).join("");
+  tip.style.display = "block";
+  tip.style.left = e.clientX + 14 + "px";
+  tip.style.top = e.clientY + 10 + "px";
+}
+document.addEventListener("mousemove", (e) => {
+  const tip = document.getElementById("mctip");
+  if (!tip || tip.style.display === "none") return;
+  if (e.target.closest && e.target.closest(".mc-slot,[data-tip]")) {
+    tip.style.left = Math.min(e.clientX + 14, window.innerWidth - 280) + "px";
+    tip.style.top = Math.min(e.clientY + 10, window.innerHeight - 90) + "px";
+  }
+});
+document.addEventListener("mouseout", (e) => {
+  const tip = document.getElementById("mctip");
+  if (tip && e.target.closest && e.target.closest(".mc-slot") && !e.relatedTarget?.closest?.(".mc-slot")) tip.style.display = "none";
+});
 
 function renderModal(host, form) {
   let html = `<div class="ftitle">${esc(form.title)}</div>`;
@@ -189,33 +297,35 @@ function submitModal(n) {
 }
 
 function renderCustom(host, form) {
-  let html = `<div class="ftitle">${esc(form.title)}</div>`;
+  let html = `<div class="mc-wrap"><div class="mc-panel" style="min-width:280px"><div class="mc-title">${esc(strip(form.title))}</div>`;
   let rowIndex = 0;
   form.components.forEach((c) => {
     if (c.type === "label" || c.type === "header") {
-      html += `<div class="fbody">${esc(c.text)}</div>`;
+      html += `<div class="mc-label" style="white-space:pre-wrap">${esc(strip(c.text))}</div>`;
     } else if (c.type === "divider") {
-      html += `<hr style="border-color:#4a5160">`;
+      html += `<hr style="border-color:#8b8b8b">`;
     } else if (c.type === "row") {
       const ri = rowIndex++;
-      html += `<div class="frow">`;
+      html += `<div class="mc-btns">`;
       c.buttons.forEach((b, ci) => {
-        if (b.visible === false) return;
-        const tip = b.tooltip ? esc(b.tooltip) : "";
+        if (b.visible === false) { html += `<button class="mc-btn blank" style="flex:1">.</button>`; return; }
+        const tip = b.tooltip ? strip(b.tooltip) : "";
         const img = b.image?.imageSrc && !/bp_blank\.png$/.test(b.image.imageSrc)
-          ? `<img class="slotimg" src="/rp/${esc(b.image.imageSrc.replace(/^\/?/, ""))}" onerror="this.src='/rp/textures/ui/bp_unknown_item.png'">`
+          ? `<img src="/rp/${esc(b.image.imageSrc.replace(/^\/?/, ""))}.png" style="width:14px;height:14px;image-rendering:pixelated;vertical-align:middle" onerror="this.src='/rp/textures/ui/bp_unknown_item.png'">`
           : "";
         const dis = b.disabled ? " disabled" : "";
-        html += `<button class="fbtn"${dis} title="${tip}" onclick='ev({type:"form_custom_click", row:${ri}, col:${ci}})'><span class="tip">${tip}</span>${img}<span>${esc(b.label)}</span></button>`;
+        const label = strip(b.label).trim();
+        html += `<button class="mc-btn" style="flex:1;height:22px"${dis} data-tip="${esc(tip)}" onmouseenter="showTip(event,this)" onclick='ev({type:"form_custom_click", row:${ri}, col:${ci}})'>${img}${label ? " " + esc(label) : ""}</button>`;
       });
       html += `</div>`;
     } else if (c.type === "dropdown") {
-      html += `<label class="field">${esc(c.label)}<select>${(c.options || []).map((o) => `<option>${esc(o)}</option>`).join("")}</select></label>`;
+      html += `<label class="mc-label">${esc(c.label)}<select>${(c.options || []).map((o) => `<option>${esc(o)}</option>`).join("")}</select></label>`;
     } else {
-      html += `<div class="fbody muted">[${esc(c.type)}] ${esc(c.label ?? "")}</div>`;
+      html += `<div class="mc-label">[${esc(c.type)}] ${esc(c.label ?? "")}</div>`;
     }
   });
-  if (form.closeButton) html += `<button class="fbtn" style="background:#33383f" onclick='ev({type:"form_cancel"})'>Close</button>`;
+  if (form.closeButton) html += `<div class="mc-btns"><button class="mc-btn" style="flex:1;height:22px" onclick='ev({type:"form_cancel"})'>Close</button></div>`;
+  html += `</div></div>`;
   host.innerHTML = html;
 }
 

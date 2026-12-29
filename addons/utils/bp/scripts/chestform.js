@@ -13,10 +13,12 @@
 // LeGend077 (CC BY 4.0) - see docs/CREDITS.md.
 import { ActionFormData } from "@minecraft/server-ui";
 
-// 54 slots (6 rows) and 27 slots (3 rows) chest layouts exist in the UI.
+// 66 slots: 12 wide x 5 rows of item slots + a row of 6 text buttons (60..65).
+// 54 (6 rows of 9) and 27 (3 rows of 9) are the stock chest layouts.
 const MARK = {
   27: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a72\u00a77\u00a7r",
   54: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a75\u00a74\u00a7r",
+  66: "\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a76\u00a76\u00a7r",
 };
 
 const BLANK = "textures/ui/bp_blank.png";
@@ -54,15 +56,54 @@ export class ChestForm {
     return this;
   }
 
+  /**
+   * A plain text button in slot `i` (the 66 layout draws slots 60..65 as real
+   * buttons instead of item slots).
+   */
+  button(i, text) {
+    if (!Number.isInteger(i) || i < 0 || i >= this.size) return this;
+    this.slots[i] = { label: String(text ?? ""), icon: undefined, plain: true };
+    return this;
+  }
+
   /** Empty every slot (used when redrawing on the same instance). */
   clear() {
     this.slots = Array.from({ length: this.size }, () => ({ label: "", icon: undefined }));
     return this;
   }
 
+  /**
+   * Append the player's own inventory as buttons after the 66 layout's slots,
+   * which the chest UI draws in the inventory and hotbar rows underneath.
+   */
+  inventory(player, { icon, name }) {
+    if (this.size !== 66) return this;
+    try {
+      const container =
+        player.getComponent("minecraft:inventory")?.container ?? player.getComponent("inventory")?.container;
+      if (!container) return this;
+      const list = [];
+      for (let i = 0; i < container.size; i++) {
+        const item = container.getItem(i);
+        if (!item) {
+          list.push({ label: " ", icon: undefined });
+          continue;
+        }
+        const amount = two(Math.min(Math.max(item.amount || 1, 1), 99));
+        const label = `stack#${amount}dur#00\u00a7r${name(item.typeId)}\u00a7r`;
+        list.push({ label, icon: icon(item.typeId) });
+      }
+      this.extra = list;
+    } catch {
+      /* ignore */
+    }
+    return this;
+  }
+
   show(player) {
     const form = new ActionFormData().title(`${MARK[this.size]}${this.titleText}`);
     for (const s of this.slots) form.button(s.label || " ", s.icon);
+    for (const s of this.extra ?? []) form.button(s.label || " ", s.icon);
     return form.show(player);
   }
 }

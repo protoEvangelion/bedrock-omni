@@ -52,14 +52,15 @@ const GRID_COLS = 3;
 
 // Contents view: a 54 slot chest form (45 item slots + one row of controls) -
 // utils/rp/ui turns the form into a real chest screen, see chestform.js.
-const CHEST_SLOTS = 54;
-const CHEST_PAGE = 45; // item slots per page (5 rows of 9)
-const SLOT_PREV = 45;
-const SLOT_PAGE = 46;
-const SLOT_BACK = 47;
-const SLOT_SORT = 49;
-const SLOT_SEARCH = 51;
-const SLOT_NEXT = 53;
+const CHEST_SLOTS = 66;
+const CHEST_PAGE = 60; // item slots per page (12 wide x 5 rows)
+const SLOT_PREV = 60;
+const SLOT_GROUPS = 61;
+const SLOT_SORT = 62;
+const SLOT_SEARCH = 63;
+const SLOT_PAGE = 64;
+const SLOT_NEXT = 65;
+const SLOT_BACK = SLOT_GROUPS;
 const ICON_ARROW = "textures/items/arrow";
 // resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
 const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
@@ -483,10 +484,10 @@ function setPage(player, p) {
 }
 
 const SORTS = [
-  { id: "name_asc", label: "Name A-Z" },
-  { id: "name_desc", label: "Name Z-A" },
   { id: "count_desc", label: "Count high-low" },
   { id: "count_asc", label: "Count low-high" },
+  { id: "name_asc", label: "Name A-Z" },
+  { id: "name_desc", label: "Name Z-A" },
 ];
 
 function getSort(player) {
@@ -699,7 +700,10 @@ async function contentsChest(player) {
   setPage(player, page);
   const slice = rows.slice(page * CHEST_PAGE, (page + 1) * CHEST_PAGE);
 
-  const form = new ChestForm(CHEST_SLOTS, `Backpack - ${view === "all" ? "All items" : view}`);
+  const form = new ChestForm(
+    CHEST_SLOTS,
+    `Backpack - ${view === "all" ? "All items" : view}${q ? ` - "${q}"` : ""}${rows.length ? "" : " (empty)"}`,
+  );
   slice.forEach(([key, n], i) => {
     const typeId = typeOfKey(key);
     form.slot(i, {
@@ -709,28 +713,14 @@ async function contentsChest(player) {
       stack: n > 99 ? 99 : n,
     });
   });
-  // control row: prev, page, back, sort, search, next
-  if (page > 0) form.slot(SLOT_PREV, { name: "<< Previous page", lore: ["\u00a77Page " + page], texture: ICON_ARROW });
-  form.slot(SLOT_PAGE, {
-    name: `Page ${page + 1}/${pages}`,
-    lore: [
-      summary(player, cfg),
-      q
-        ? `\u00a77Search "\u00a7f${q}\u00a77": ${rows.length} match${rows.length === 1 ? "" : "es"}`
-        : rows.length === 0
-          ? "\u00a77No items yet - pick items up while wearing the backpack"
-          : "\u00a77Sort: " + sort.label,
-    ],
-    texture: ICON_PAGE,
-  });
-  form.slot(SLOT_BACK, { name: "Back to groups", lore: ["\u00a77Pick another group or open the rules"], texture: ICON_BACK });
-  form.slot(SLOT_SORT, { name: `Sort: ${sort.label}`, lore: ["\u00a77Click to change the sort order"], texture: ICON_SORT });
-  form.slot(SLOT_SEARCH, {
-    name: q ? `Search: ${q}` : "Search",
-    lore: [q ? "\u00a77Click to change the search" : "\u00a77Find an item in this view"],
-    texture: ICON_SEARCH,
-  });
-  if (page < pages - 1) form.slot(SLOT_NEXT, { name: "Next page >>", lore: [`\u00a77Page ${page + 2}`], texture: ICON_ARROW });
+  // control row: 6 text buttons drawn as real buttons by the 66 layout
+  form.button(SLOT_PREV, page > 0 ? "<<" : " ");
+  form.button(SLOT_GROUPS, "Groups");
+  form.button(SLOT_SORT, "Sort");
+  form.button(SLOT_SEARCH, q ? "Search*" : "Search");
+  form.button(SLOT_PAGE, `${page + 1}/${pages}`);
+  form.button(SLOT_NEXT, page < pages - 1 ? ">>" : " ");
+  form.inventory(player, { icon: iconFor, name: (id) => labelOfKey(id) });
 
   const res = await form.show(player);
   if (res.canceled) return;
@@ -743,7 +733,7 @@ async function contentsChest(player) {
     setPage(player, page + 1);
     return contentsChest(player);
   }
-  if (sel === SLOT_BACK) return groupMenu(player);
+  if (sel === SLOT_GROUPS) return groupMenu(player);
   if (sel === SLOT_SORT) {
     const cur = SORTS.findIndex((s) => s.id === sort.id);
     player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
@@ -753,6 +743,11 @@ async function contentsChest(player) {
   if (sel === SLOT_SEARCH) return searchBox(player);
   if (sel >= 0 && sel < slice.length) {
     withdraw(player, slice[sel][0]);
+    return contentsChest(player);
+  }
+  if (sel >= CHEST_SLOTS) {
+    // clicked one of the player's own inventory slots: store that stack
+    storeFromInventory(player, sel - CHEST_SLOTS);
     return contentsChest(player);
   }
   // empty slots / page label: redraw
@@ -879,6 +874,37 @@ function withdraw(player, key) {
     } else {
       player.sendMessage("\u00a7eInventory full");
     }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Move the stack in inventory slot `index` into the backpack (click on the
+ *  inventory rows of the 66 layout). */
+function storeFromInventory(player, index) {
+  try {
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    const stack = inv?.getItem(index);
+    if (!stack) return;
+    const cfg = getCfg(player);
+    const key = keyOfStack(stack);
+    const n = stack.amount;
+    if (cfg.ignore?.includes(stack.typeId)) {
+      player.sendMessage(`\u00a7e${prettyId(stack.typeId)} is ignored by the backpack`);
+      return;
+    }
+    const reason = canStore(player, key, n);
+    if (reason) {
+      player.sendMessage(
+        reason === "error"
+          ? "\u00a7cCould not save the backpack"
+          : "\u00a7cBackpack storage is full",
+      );
+      return;
+    }
+    inv.setItem(index, undefined);
+    addStored(player, key, n);
+    player.sendMessage(`\u00a7aStored \u00a7f${labelOfKey(key)} x${n}\u00a7a`);
   } catch {
     /* ignore */
   }
@@ -1480,26 +1506,43 @@ async function settingsMenu(player) {
 async function groupMenu(player) {
   const cfg = getCfg(player);
   const active = getView(player);
-  const form = new ActionFormData()
-    .title("Backpack")
-    .body(`${summary(player, cfg)}\n\u00a7eActive group: \u00a7f${active === "all" ? "All items" : active}`);
-  form.button(`All items${active === "all" ? "  \u00a7a(active)" : ""}`);
-  for (const g of cfg.groups) form.button(`${g.name}${active === g.name ? "  \u00a7a(active)" : ""}`);
-  form.button("Rules");
-  form.button("Settings");
-  form.button("Close");
-  const res = await form.show(player);
-  if (res.canceled) return;
-  const rulesIndex = 1 + cfg.groups.length;
-  if (res.selection === rulesIndex + 2) return;
-  if (res.selection === rulesIndex + 1) return settingsMenu(player);
-  if (res.selection === rulesIndex) return rulesGroupsMenu(player);
-  const view = res.selection === 0 ? "all" : cfg.groups[res.selection - 1]?.name;
-  if (!view) return;
-  setView(player, view);
-  setQuery(player, "");
-  setPage(player, 0);
-  return pageMenu(player);
+  const form = new CustomForm(player, "Backpack");
+  form.label(`${summary(player, cfg)}\n\u00a7eActive group: \u00a7f${active === "all" ? "All items" : active}`);
+  let choice = null;
+  const card = (label, run) => ({
+    label,
+    onClick: () => {
+      choice = run;
+      try {
+        form.close();
+      } catch {
+        /* ignore */
+      }
+    },
+    options: { visible: true },
+  });
+  const views = ["all", ...cfg.groups.map((g) => g.name)];
+  const labels = ["All items", ...cfg.groups.map((g) => g.name)];
+  const cards = views.map((view, i) =>
+    card(`${labels[i]}${active === view ? " *" : ""}`, () => {
+      setView(player, view);
+      setQuery(player, "");
+      setPage(player, 0);
+      return pageMenu(player);
+    }),
+  );
+  cards.push(
+    card("Rules", () => rulesGroupsMenu(player)),
+    card("Settings", () => settingsMenu(player)),
+    card("Close", () => {}),
+  );
+  for (let i = 0; i < cards.length; i += 3) form.multiButtonRow(cards.slice(i, i + 3));
+  try {
+    await form.show(player);
+  } catch {
+    /* ignore */
+  }
+  if (choice) return choice();
 }
 
 function openBackpackMenu(player) {
