@@ -305,6 +305,26 @@ function armorAtlas() {
   return c;
 }
 
+// The worn model is authored in player space (feet at y=0, pack on the back).
+// The set-down entity needs the same cubes moved to the ground and centred on
+// the entity origin, scaled to about 1 block tall.
+const GROUND_OFFSET_Y = 10.2;
+const GROUND_OFFSET_Z = 4.2;
+const GROUND_SCALE = 0.7;
+
+function groundCube(cube) {
+  const r = (v) => Math.round(v * 100) / 100;
+  return {
+    origin: [
+      r(cube.origin[0] * GROUND_SCALE),
+      r((cube.origin[1] - GROUND_OFFSET_Y) * GROUND_SCALE),
+      r((cube.origin[2] - GROUND_OFFSET_Z) * GROUND_SCALE),
+    ],
+    size: cube.size.map((s) => r(s * GROUND_SCALE)),
+    uv: cube.uv,
+  };
+}
+
 function geometry() {
   return JSON.stringify({
     format_version: "1.12.0",
@@ -323,6 +343,23 @@ function geometry() {
             name: "body",
             pivot: [0, 24, 0],
             cubes: CUBES.map((cube) => ({ origin: cube.origin, size: cube.size, uv: cube.uv })),
+          },
+        ],
+      },
+      {
+        description: {
+          identifier: "geometry.aether_backpack_ground",
+          texture_width: 64,
+          texture_height: 64,
+          visible_bounds_width: 2,
+          visible_bounds_height: 2,
+          visible_bounds_offset: [0, 0.6, 0],
+        },
+        bones: [
+          {
+            name: "body",
+            pivot: [0, 0, 0],
+            cubes: CUBES.map(groundCube),
           },
         ],
       },

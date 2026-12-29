@@ -472,6 +472,33 @@ function handleEvent(body) {
     case "close_form": {
       return ui.handleFormAction({ type: "form_cancel" });
     }
+    case "close_container": {
+      // the player closes the set-down backpack screen
+      const ent = state.entities.find((e) => e.typeId === "utils:bpstore");
+      if (!ent) return { ok: false, error: "no backpack entity" };
+      emit("after:entityContainerClosed", { entity: ent, closeSource: "Player" });
+      worldRev++;
+      return { ok: true, id: ent.id };
+    }
+    case "take_from_container": {
+      // the player drags stacks out of the set-down backpack into their inventory
+      const ent = state.entities.find((e) => e.typeId === "utils:bpstore");
+      if (!ent) return { ok: false, error: "no backpack entity" };
+      const inv = player.getComponent("minecraft:inventory").container;
+      let moved = 0;
+      for (let i = 0; i < ent.inventory.size; i++) {
+        const it = ent.inventory.getItem(i);
+        if (!it) continue;
+        if (body.typeId && it.typeId !== body.typeId) continue;
+        if (body.slot !== undefined && i !== body.slot) continue;
+        ent.inventory.setItem(i, undefined);
+        inv.addItem(it);
+        moved++;
+        if (body.slot !== undefined || body.typeId) break;
+      }
+      worldRev++;
+      return { ok: true, moved };
+    }
     default:
       return { ok: false, error: "unknown event " + body.type };
   }
@@ -566,6 +593,7 @@ function snapshot() {
     },
     messages: state.messages.slice(-8),
     errors: state.errors.slice(-8),
+    entities: state.entities.map(entityDescription),
     uiLog: ui.uiState.log.slice(-10),
     groups: boxdata.defaultConfig().groups.map((g) => g.name),
   };
@@ -601,6 +629,7 @@ function entityDescription(ent) {
   return {
     ...base,
     kind: "entity",
+    container: ent.inventory ? inventorySummary(ent.inventory) : undefined,
     model: model && geo ? { geometry: model.geometry, texture: model.texture, ...geo } : null,
   };
 }
