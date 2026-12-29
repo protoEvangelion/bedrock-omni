@@ -516,7 +516,7 @@ async function viewMenu(player) {
     ...cfg.groups.map((g) => ({ label: g.name, view: g.name })),
   ];
   let chosen;
-  const summary = `${boxEntity(player) ? stackSummary(player) : "Storage Box is not placed"}\n\u00a7eActive view: \u00a7f${active === "all" ? "All items" : active}`;
+  const summary = `${boxEntity(player) ? stackSummary(player) : "Storage Box is not placed"}\nActive view: ${active === "all" ? "All items" : active}`;
 
   // Data-driven CustomForm lets several buttons sit in one row (grid).
   try {
@@ -675,11 +675,36 @@ async function settingsMenu(player) {
   if (res.selection === 4) {
     const groupsForm = new ActionFormData()
       .title("Groups")
-      .body(`\u00a7eGroups are both the view filter and what the box collects.\u00a7r\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})`).join("\n") || "no groups yet"}`)
+      .body(`\u00a7eGroups are both the view filter and what the box collects.\u00a7r\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})${g.items?.length ? ` +${g.items.length}` : ""}`).join("\n") || "no groups yet"}`)
       .button("New group")
+      .button("Add held item to group")
       .button("Back");
     const gres = await groupsForm.show(player);
-    if (gres.canceled || gres.selection === 1) return settingsMenu(player);
+    if (gres.canceled || gres.selection === 2) return settingsMenu(player);
+    if (gres.selection === 1) {
+      const held = heldItem(player);
+      if (!held || held.typeId === IDS.box) {
+        player.sendMessage("\u00a7eHold the item you want to add to a group first");
+        return settingsMenu(player);
+      }
+      const pick = new ActionFormData()
+        .title("Add held item to group")
+        .body(`Item: \u00a7f${prettyId(held.typeId)}`);
+      for (const g of cfg.groups) pick.button(g.name);
+      pick.button("Back");
+      const pres = await pick.show(player);
+      if (pres.canceled || pres.selection >= cfg.groups.length) return settingsMenu(player);
+      const g = cfg.groups[pres.selection];
+      g.items = Array.isArray(g.items) ? g.items : [];
+      if (!g.items.includes(held.typeId)) {
+        g.items.push(held.typeId);
+        saveCfg(player, cfg);
+        player.sendMessage(`\u00a7aAdded \u00a7f${prettyId(held.typeId)}\u00a7a to group \u00a7f${g.name}`);
+      } else {
+        player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already in \u00a7f${g.name}`);
+      }
+      return settingsMenu(player);
+    }
     const modal = new ModalFormData()
       .title("New group")
       .textField("Group name", "e.g. Building")

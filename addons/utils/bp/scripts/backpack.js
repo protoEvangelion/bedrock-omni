@@ -1,5 +1,5 @@
 import { EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
-import { ActionFormData } from "@minecraft/server-ui";
+import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { applyPickup, defaultConfig, inGroup, presetLabel, prettyId } from "./boxdata.js";
 
@@ -47,6 +47,14 @@ function saveCounts(player, counts) {
     player.setDynamicProperty(ITEMS, JSON.stringify(counts));
   } catch {
     /* ignore */
+  }
+}
+
+function heldItem(player) {
+  try {
+    return player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand);
+  } catch {
+    return undefined;
   }
 }
 
@@ -198,6 +206,56 @@ function withdraw(player, typeId) {
   }
 }
 
+async function groupsMenu(player) {
+  const cfg = getCfg(player);
+  const form = new ActionFormData()
+    .title("Backpack - Groups")
+    .body(`Groups are the view filter and what the backpack collects.\n\n${cfg.groups.map((g) => `- ${g.name} (${presetLabel(g.preset)})${g.items?.length ? ` +${g.items.length}` : ""}`).join("\n")}`)
+    .button("New group")
+    .button("Add held item to group")
+    .button("Back");
+  const res = await form.show(player);
+  if (res.canceled || res.selection === 2) return settingsMenu(player);
+  if (res.selection === 1) {
+    const held = heldItem(player);
+    if (!held || held.typeId === IDS.backpack) {
+      player.sendMessage("\u00a7eHold the item you want to add to a group first");
+      return settingsMenu(player);
+    }
+    const pick = new ActionFormData().title("Add held item to group").body(`Item: \u00a7f${prettyId(held.typeId)}`);
+    for (const g of cfg.groups) pick.button(g.name);
+    pick.button("Back");
+    const pres = await pick.show(player);
+    if (pres.canceled || pres.selection >= cfg.groups.length) return settingsMenu(player);
+    const g = cfg.groups[pres.selection];
+    g.items = Array.isArray(g.items) ? g.items : [];
+    if (!g.items.includes(held.typeId)) {
+      g.items.push(held.typeId);
+      saveCfg(player, cfg);
+      player.sendMessage(`\u00a7aAdded \u00a7f${prettyId(held.typeId)}\u00a7a to group \u00a7f${g.name}`);
+    } else {
+      player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already in \u00a7f${g.name}`);
+    }
+    return settingsMenu(player);
+  }
+  const modal = new ModalFormData()
+    .title("New group")
+    .textField("Group name", "e.g. Building")
+    .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+  const res2 = await modal.show(player);
+  if (!res2.canceled) {
+    const values = res2.formValues ?? [];
+    const name = String(values[0] ?? "").trim();
+    const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
+    if (name && !cfg.groups.some((g) => g.name === name)) {
+      cfg.groups.push({ name, preset, items: [] });
+      saveCfg(player, cfg);
+      player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
+    }
+  }
+  return settingsMenu(player);
+}
+
 async function settingsMenu(player) {
   const cfg = getCfg(player);
   const form = new ActionFormData()
@@ -205,11 +263,49 @@ async function settingsMenu(player) {
     .body(summary(player, cfg))
     .button(`Collector: ${cfg.collector ? "ON" : "OFF"}`)
     .button(`Delete unmatched: ${cfg.deleteUnmatched ? "ON" : "OFF"}`)
+    .button("Ignore held item")
+    .button("Max for held item")
+    .button(`Groups (${cfg.groups.length})`)
     .button("Back");
   const res = await form.show(player);
-  if (res.canceled || res.selection === 2) return groupMenu(player);
+  if (res.canceled || res.selection === 5) return groupMenu(player);
   if (res.selection === 0) cfg.collector = !cfg.collector;
   if (res.selection === 1) cfg.deleteUnmatched = !cfg.deleteUnmatched;
+  if (res.selection === 2) {
+    const held = heldItem(player);
+    if (!held) {
+      player.sendMessage("\u00a7eHold the item you want to ignore first");
+      return settingsMenu(player);
+    }
+    if (!cfg.ignore.includes(held.typeId)) {
+      cfg.ignore.push(held.typeId);
+      saveCfg(player, cfg);
+      player.sendMessage(`\u00a7bIgnoring \u00a7f${prettyId(held.typeId)}\u00a7b (it stays in your inventory)`);
+    } else {
+      player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already ignored`);
+    }
+    return settingsMenu(player);
+  }
+  if (res.selection === 3) {
+    const held = heldItem(player);
+    if (!held) {
+      player.sendMessage("\u00a7eHold the item you want to cap first");
+      return settingsMenu(player);
+    }
+    const modal = new ModalFormData()
+      .title(`Max: ${prettyId(held.typeId)}`)
+      .textField("Max kept in the backpack (blank = no limit)", "e.g. 256", String(cfg.max?.[held.typeId] ?? ""));
+    const mres = await modal.show(player);
+    if (!mres.canceled) {
+      const raw = String((mres.formValues ?? [""])[0] ?? "").trim();
+      cfg.max = cfg.max ?? {};
+      if (raw === "") delete cfg.max[held.typeId];
+      else if (/^\d+$/.test(raw)) cfg.max[held.typeId] = Number(raw);
+      saveCfg(player, cfg);
+    }
+    return settingsMenu(player);
+  }
+  if (res.selection === 4) return groupsMenu(player);
   saveCfg(player, cfg);
   return settingsMenu(player);
 }

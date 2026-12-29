@@ -12,6 +12,7 @@ const { state, emit, fireScriptEvent, MockPlayer, MockEntity, ItemStack, Equipme
 
 initBox();
 initBackpack();
+export const __state = state;
 
 let player;
 let boxEnt;
@@ -129,6 +130,10 @@ function handleEvent(body) {
       player.equipment.set(EquipmentSlot.Chest, new ItemStack("utils:backpack", 1));
       return { ok: true };
     }
+    case "equip_hand": {
+      player.equipment.set(EquipmentSlot.Mainhand, new ItemStack(body.typeId || "minecraft:diamond", Number(body.amount) || 1));
+      return { ok: true };
+    }
     case "remove_backpack": {
       player.equipment.delete(EquipmentSlot.Chest);
       return { ok: true };
@@ -183,6 +188,7 @@ function snapshot() {
       ? {
           id: boxEnt.id,
           valid: boxEnt.isValid,
+          nameTag: boxEnt.nameTag,
           slots: inventorySummary(boxEnt.inventory),
         }
       : null,
