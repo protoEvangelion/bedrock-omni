@@ -1,4 +1,4 @@
-import { EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
+import { EnchantmentTypes, EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { applyPickup, defaultConfig, groupOf, inGroup, presetLabel, prettyId } from "./boxdata.js";
@@ -33,6 +33,126 @@ export function isWearingBackpack(player) {
   } catch {
     return false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Item keys
+//
+// A plain item is keyed by its type id, so old saves keep working. Items that
+// differ by name, lore, damage or enchantments carry a "@{...}" suffix: two
+// stacks only share a key when they are identical, so nothing is silently
+// merged or downgraded, and non-stackable items are still stored as a count of
+// identical pieces.
+// ---------------------------------------------------------------------------
+
+export function typeOfKey(key) {
+  const s = String(key);
+  const at = s.indexOf("@");
+  return at < 0 ? s : s.slice(0, at);
+}
+
+function parseKey(key) {
+  const s = String(key);
+  const at = s.indexOf("@");
+  if (at < 0) return { typeId: s, meta: null };
+  try {
+    const meta = JSON.parse(s.slice(at + 1));
+    return { typeId: s.slice(0, at), meta: meta && typeof meta === "object" ? meta : null };
+  } catch {
+    return { typeId: s.slice(0, at), meta: null };
+  }
+}
+
+export function keyOfStack(stack) {
+  const meta = {};
+  try {
+    if (stack.nameTag) meta.n = String(stack.nameTag);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const lore = stack.getLore?.() ?? [];
+    if (lore.length) meta.l = lore.map(String);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const dur = stack.getComponent?.("minecraft:durability");
+    if (dur && dur.damage > 0) meta.d = Math.round(dur.damage);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const list = stack.getComponent?.("minecraft:enchantable")?.getEnchantments?.() ?? [];
+    if (list.length) {
+      const e = {};
+      for (const x of [...list].sort((a, b) => String(a?.type?.id).localeCompare(String(b?.type?.id)))) {
+        const id = typeof x.type === "string" ? x.type : x.type?.id;
+        if (id) e[id] = x.level;
+      }
+      if (Object.keys(e).length) meta.e = e;
+    }
+  } catch {
+    /* ignore */
+  }
+  // fixed field order keeps the JSON canonical (identical items hash the same)
+  const ordered = {};
+  if (meta.n !== undefined) ordered.n = meta.n;
+  if (meta.l !== undefined) ordered.l = meta.l;
+  if (meta.d !== undefined) ordered.d = meta.d;
+  if (meta.e !== undefined) ordered.e = meta.e;
+  return Object.keys(ordered).length ? `${stack.typeId}@${JSON.stringify(ordered)}` : stack.typeId;
+}
+
+function buildStack(key, amount) {
+  const { typeId, meta } = parseKey(key);
+  const stack = new ItemStack(typeId, amount);
+  if (!meta) return stack;
+  try {
+    if (meta.n) stack.nameTag = meta.n;
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (Array.isArray(meta.l) && meta.l.length) stack.setLore(meta.l);
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (meta.d > 0) {
+      const dur = stack.getComponent("minecraft:durability");
+      if (dur) dur.damage = Math.max(1, Math.min(meta.d, Math.max(1, dur.maxDurability - 1)));
+    }
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (meta.e) {
+      const ench = stack.getComponent("minecraft:enchantable");
+      for (const [id, level] of Object.entries(meta.e)) {
+        const type = EnchantmentTypes.get(id);
+        if (type) ench?.addEnchantment({ type, level: Number(level) || 1 });
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return stack;
+}
+
+export function labelOfKey(key) {
+  const { typeId, meta } = parseKey(key);
+  const base = prettyId(typeId);
+  if (!meta) return base;
+  let out = meta.n ? `${meta.n} (${base})` : base;
+  if (meta.e) {
+    const parts = Object.entries(meta.e)
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+      .map(([id, lv]) => `${prettyId(String(id))} ${lv}`);
+    if (parts.length) out += ` [${parts.join(", ")}]`;
+  }
+  if (meta.d) out += ` (dmg ${meta.d})`;
+  return out;
 }
 
 function getCounts(player) {
@@ -153,17 +273,18 @@ function getSort(player) {
 }
 
 function sortRows(rows, sortId) {
+  const name = (k) => labelOfKey(k);
   const byId = (a, b) => a[0].localeCompare(b[0]);
-  if (sortId === "name_desc") return rows.sort((a, b) => prettyId(b[0]).localeCompare(prettyId(a[0])) || byId(a, b));
+  if (sortId === "name_desc") return rows.sort((a, b) => name(b[0]).localeCompare(name(a[0])) || byId(a, b));
   if (sortId === "count_desc") return rows.sort((a, b) => b[1] - a[1] || byId(a, b));
   if (sortId === "count_asc") return rows.sort((a, b) => a[1] - b[1] || byId(a, b));
-  return rows.sort((a, b) => prettyId(a[0]).localeCompare(prettyId(b[0])) || byId(a, b));
+  return rows.sort((a, b) => name(a[0]).localeCompare(name(b[0])) || byId(a, b));
 }
 
 function matchesView(id, cfg, view) {
   if (view === "all") return true;
   const g = cfg.groups.find((x) => x.name === view);
-  return g ? inGroup(id, g) : true;
+  return g ? inGroup(typeOfKey(id), g) : true;
 }
 
 function summary(player, cfg) {
@@ -199,7 +320,7 @@ async function pageMenu(player) {
     .title(`Backpack - ${view === "all" ? "All items" : view}`)
     .body(rows.length === 0 ? `${body}\n\u00a77No items yet - pick items up while wearing the backpack` : body);
   form.button(`Sort: ${sort.label}`);
-  for (const [id, n] of slice) form.button(`${prettyId(id)} x${n}`);
+  for (const [id, n] of slice) form.button(`${labelOfKey(id)} x${n}`);
   if (page > 0) form.button("<< Previous page");
   if (page < pages - 1) form.button("Next page >>");
   form.button("Back to groups");
@@ -236,11 +357,12 @@ async function pageMenu(player) {
   return groupMenu(player);
 }
 
-function withdraw(player, typeId) {
+function withdraw(player, key) {
   try {
     const counts = getCounts(player);
-    const have = counts[typeId] ?? 0;
+    const have = counts[key] ?? 0;
     if (have <= 0) return;
+    const { typeId } = parseKey(key);
     let max = 64;
     try {
       max = new ItemStack(typeId, 1).maxAmount || 64;
@@ -252,16 +374,16 @@ function withdraw(player, typeId) {
     let left = take;
     try {
       // Container.addItem returns undefined when everything fits
-      left = inv?.addItem(new ItemStack(typeId, take))?.amount ?? 0;
+      left = inv?.addItem(buildStack(key, take))?.amount ?? 0;
     } catch {
       left = take;
     }
     const moved = take - left;
     if (moved > 0) {
-      counts[typeId] = have - moved;
-      if (counts[typeId] <= 0) delete counts[typeId];
+      counts[key] = have - moved;
+      if (counts[key] <= 0) delete counts[key];
       saveCounts(player, counts);
-      player.sendMessage(`\u00a7aTook \u00a7f${prettyId(typeId)} x${moved}\u00a7a`);
+      player.sendMessage(`\u00a7aTook \u00a7f${labelOfKey(key)} x${moved}\u00a7a`);
     } else {
       player.sendMessage("\u00a7eInventory full");
     }
@@ -440,11 +562,18 @@ function onPickup(event) {
 
     const cfg = getCfg(player);
     const counts = getCounts(player);
-    const decision = applyPickup({ items: counts }, cfg, stack.typeId, stack.amount);
+    // rules (group / ignore / cap) are per item type, storage keys per variant
+    const totals = {};
+    for (const [k, n] of Object.entries(counts)) {
+      const t = typeOfKey(k);
+      totals[t] = (totals[t] ?? 0) + n;
+    }
+    const decision = applyPickup({ items: totals }, cfg, stack.typeId, stack.amount);
     if (decision.pass > 0) return;
 
     const itemEntityId = event.item.id;
     const typeId = stack.typeId;
+    const key = keyOfStack(stack);
     const store = decision.store;
     const destroy = decision.destroy;
     // over the cap: pass the whole pickup to the player's inventory instead of
@@ -461,7 +590,7 @@ function onPickup(event) {
     }
     // refuse to start a store that would not fit in the dynamic property
     if (store > 0) {
-      const projected = { ...counts, [typeId]: (counts[typeId] ?? 0) + store };
+      const projected = { ...counts, [key]: (counts[key] ?? 0) + store };
       if (JSON.stringify(projected).length > MAX_ITEMS_JSON) {
         try {
           player.sendMessage("\u00a7cBackpack storage is full - item left in your inventory");
@@ -493,7 +622,7 @@ function onPickup(event) {
         }
         if (store > 0) {
           const c = getCounts(player);
-          c[typeId] = (c[typeId] ?? 0) + store;
+          c[key] = (c[key] ?? 0) + store;
           saveCounts(player, c);
         }
       } catch (err) {
@@ -548,7 +677,7 @@ export function initBackpack() {
               `[backpack] info ${p.name}: worn=${isWearingBackpack(p)} view=${getView(p)} page=${getPage(p)} types=${stacks.length} total=${stacks.reduce((s, [, n]) => s + n, 0)} collector=${cfg.collector} deleteUnmatched=${cfg.deleteUnmatched} groups=${cfg.groups.length} top=${stacks
                 .sort((a, b) => b[1] - a[1])
                 .slice(0, 6)
-                .map(([k, v]) => `${k}:${v}`)
+                .map(([k, v]) => `${labelOfKey(k)}:${v}`)
                 .join(", ")}`,
             );
           } catch {

@@ -61,15 +61,48 @@ export const EntityDamageCause = {
 };
 
 /** Just enough ItemStack for the legacy-id migration and durability bookkeeping. */
+export class EnchantmentType {
+  constructor(id) {
+    this.id = id;
+    this.maxLevel = 5;
+  }
+}
+
+export const EnchantmentTypes = {
+  get: (id) => (id ? new EnchantmentType(String(id)) : undefined),
+  getAll: () => [],
+};
+
 export class ItemStack {
   constructor(typeId, amount = 1) {
     this.typeId = typeId;
     this.amount = amount;
     this.durability = { damage: 0, maxDurability: 32000 };
+    this.nameTag = undefined;
+    this._ench = [];
   }
+
+  getLore() {
+    return [];
+  }
+
+  setLore() {}
 
   getComponent(id) {
     if (id === "minecraft:durability") return this.durability;
+    if (id === "minecraft:enchantable") {
+      const st = this;
+      return {
+        getEnchantments: () => st._ench.map((e) => ({ type: new EnchantmentType(e.id), level: e.level })),
+        addEnchantment: (e) => {
+          const eid = typeof e.type === "string" ? e.type : e.type?.id;
+          const ex = st._ench.find((x) => x.id === eid);
+          if (ex) ex.level = e.level;
+          else if (eid) st._ench.push({ id: eid, level: e.level });
+        },
+        addEnchantments: (list) => (list ?? []).forEach((e) => st.getComponent("minecraft:enchantable").addEnchantment(e)),
+      };
+    }
     return undefined;
   }
 }
