@@ -8,6 +8,7 @@ import {
 } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { CATALOG } from "./catalog.js";
+import { ChestForm } from "./chestform.js";
 import { iconFor, FALLBACK as FALLBACK_ICON } from "./icons.js";
 import { applyPickup, defaultConfig, groupOf, inGroup, matchPreset, presetLabel, prettyId } from "./boxdata.js";
 
@@ -49,20 +50,26 @@ const MAX_PAGES = 10;
 const MAX_RULES = PER_PAGE * MAX_PAGES;
 const GRID_COLS = 3;
 
-// Native view: the backpack is set down as a real container entity
-// (utils:bpstore, 54 slots) so the player gets the vanilla chest screen -
-// real item icons, drag, stack - instead of a script form. The stable script
-// API cannot open a container for a player, so the player taps the entity.
-// Whatever is left in the container folds back into the virtual storage when
-// the screen closes, so nothing can be lost or duplicated.
-const CHEST_ENTITY = "utils:bpstore";
-const CHEST_PROP = "ut_bp_chest"; // entity id currently set down by this player
-const CHEST_OWNER = "bp_owner"; // dynamic property on the container entity
+// Contents view: a 54 slot chest form (45 item slots + one row of controls) -
+// utils/rp/ui turns the form into a real chest screen, see chestform.js.
 const CHEST_SLOTS = 54;
+const CHEST_PAGE = 45; // item slots per page (5 rows of 9)
+const SLOT_PREV = 45;
+const SLOT_PAGE = 46;
+const SLOT_BACK = 47;
+const SLOT_SORT = 49;
+const SLOT_SEARCH = 51;
+const SLOT_NEXT = 53;
+const ICON_ARROW = "textures/items/arrow";
 // resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
 const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
 /** Transparent tile: text-only buttons keep an image slot so rows line up. */
 const BLANK_ICON = "textures/ui/bp_blank.png";
+const ICON_PAGE = "textures/items/paper";
+const ICON_BACK = "textures/blocks/chest_side";
+const ICON_SORT = "textures/items/hopper";
+const ICON_SEARCH = "textures/items/compass";
+
 
 export function isWearingBackpack(player) {
   try {
@@ -649,13 +656,13 @@ async function searchBox(player) {
     .title("Search backpack")
     .textField("Item name", "e.g. log, diamond, sword", getQuery(player));
   const res = await modal.show(player);
-  if (res.canceled) return contentsGrid(player);
+  if (res.canceled) return pageMenu(player);
   const q = String((res.formValues ?? [])[0] ?? "")
     .trim()
     .slice(0, 40);
   setQuery(player, q);
   setPage(player, 0);
-  return contentsGrid(player);
+  return pageMenu(player);
 }
 
 /** Case-insensitive substring match on the pretty name or the item id. */
@@ -677,115 +684,94 @@ function setQuery(player, q) {
   else QUERIES.delete(player.id);
 }
 
-async function contentsGrid(player) {
-  const cfg0 = getCfg(player);
-  const view0 = getView(player);
-  const grid = new SlotGrid(player, `Backpack - ${view0 === "all" ? "All items" : view0}`);
-  const draw = () => {
-    const cfg = hydrateCfg(player, getCfg(player));
-    const view = getView(player);
-    const counts = getCounts(player);
-    const sort = getSort(player);
-    const q = getQuery(player);
-    const rows = sortRows(
-      Object.entries(counts).filter(
-        ([id, n]) => n > 0 && matchesView(id, cfg, view) && matchesQuery(id, q),
-      ),
-      sort.id,
-    );
-    const pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
-    const page = Math.min(getPage(player), pages - 1);
-    setPage(player, page);
-    const slice = rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
-    grid.title.setData(`${summary(player, cfg)}\nPage ${page + 1}/${pages}`);
-    grid.sub.setData(
+async function contentsChest(player) {
+  const cfg = hydrateCfg(player, getCfg(player));
+  const view = getView(player);
+  const counts = getCounts(player);
+  const sort = getSort(player);
+  const q = getQuery(player);
+  const rows = sortRows(
+    Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view) && matchesQuery(id, q)),
+    sort.id,
+  );
+  const pages = Math.max(1, Math.ceil(rows.length / CHEST_PAGE));
+  const page = Math.min(getPage(player), pages - 1);
+  setPage(player, page);
+  const slice = rows.slice(page * CHEST_PAGE, (page + 1) * CHEST_PAGE);
+
+  const form = new ChestForm(CHEST_SLOTS, `Backpack - ${view === "all" ? "All items" : view}`);
+  slice.forEach(([key, n], i) => {
+    const typeId = typeOfKey(key);
+    form.slot(i, {
+      name: labelOfKey(key),
+      lore: [`\u00a7e${n} in the backpack`, "\u00a77Click to take a stack out"],
+      texture: iconFor(typeId),
+      stack: n > 99 ? 99 : n,
+    });
+  });
+  // control row: prev, page, back, sort, search, next
+  if (page > 0) form.slot(SLOT_PREV, { name: "<< Previous page", lore: ["\u00a77Page " + page], texture: ICON_ARROW });
+  form.slot(SLOT_PAGE, {
+    name: `Page ${page + 1}/${pages}`,
+    lore: [
+      summary(player, cfg),
       q
-        ? `\u00a77Search \u00a7f"${q}"\u00a77: ${rows.length} match${rows.length === 1 ? "" : "es"}`
+        ? `\u00a77Search "\u00a7f${q}\u00a77": ${rows.length} match${rows.length === 1 ? "" : "es"}`
         : rows.length === 0
-          ? "No items yet - pick items up while wearing the backpack"
-          : "\u00a77Tap a slot to take it out  |  \u00a7fSort: " + sort.label,
-    );
-    grid.setRow(grid.topCells, [
-      {
-        label: q ? `Search: ${q.length > 12 ? `${q.slice(0, 12)}..` : q}` : "Search",
-        tooltip: "Search this view by item name",
-        onClick: () => grid.then(() => searchBox(player)),
-      },
-      {
-        label: "Clear search",
-        tooltip: "Show everything in this view again",
-        visible: !!q,
-        onClick: () => {
-          setQuery(player, "");
-          setPage(player, 0);
-          draw();
-        },
-      },
-      { label: "", visible: false },
-    ]);
-    grid.setSlots(
-      slice.map(([key, n]) => ({
-        tooltip: `${labelOfKey(key)} x${n}`,
-        src: iconFor(typeOfKey(key)),
-        onClick: () => {
-          withdraw(player, key);
-          draw();
-        },
-      })),
-    );
-    grid.setRow(grid.navCells, [
-      {
-        label: page > 0 ? "<< Prev" : "",
-        visible: page > 0,
-        onClick: () => {
-          setPage(player, page - 1);
-          draw();
-        },
-      },
-      {
-        label: `Sort: ${sort.label}`,
-        onClick: () => {
-          const cur = SORTS.findIndex((s) => s.id === sort.id);
-          player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
-          setPage(player, 0);
-          draw();
-        },
-      },
-      {
-        label: page < pages - 1 ? "Next >>" : "",
-        visible: page < pages - 1,
-        onClick: () => {
-          setPage(player, page + 1);
-          draw();
-        },
-      },
-    ]);
-    grid.setRow(grid.footCells, [
-      {
-        label: "Back to groups",
-        onClick: () => {
-          setQuery(player, "");
-          grid.then(() => groupMenu(player));
-        },
-      },
-    ]);
-  };
-  draw();
-  return grid.show();
+          ? "\u00a77No items yet - pick items up while wearing the backpack"
+          : "\u00a77Sort: " + sort.label,
+    ],
+    texture: ICON_PAGE,
+  });
+  form.slot(SLOT_BACK, { name: "Back to groups", lore: ["\u00a77Pick another group or open the rules"], texture: ICON_BACK });
+  form.slot(SLOT_SORT, { name: `Sort: ${sort.label}`, lore: ["\u00a77Click to change the sort order"], texture: ICON_SORT });
+  form.slot(SLOT_SEARCH, {
+    name: q ? `Search: ${q}` : "Search",
+    lore: [q ? "\u00a77Click to change the search" : "\u00a77Find an item in this view"],
+    texture: ICON_SEARCH,
+  });
+  if (page < pages - 1) form.slot(SLOT_NEXT, { name: "Next page >>", lore: [`\u00a77Page ${page + 2}`], texture: ICON_ARROW });
+
+  const res = await form.show(player);
+  if (res.canceled) return;
+  const sel = res.selection;
+  if (sel === SLOT_PREV && page > 0) {
+    setPage(player, page - 1);
+    return contentsChest(player);
+  }
+  if (sel === SLOT_NEXT && page < pages - 1) {
+    setPage(player, page + 1);
+    return contentsChest(player);
+  }
+  if (sel === SLOT_BACK) return groupMenu(player);
+  if (sel === SLOT_SORT) {
+    const cur = SORTS.findIndex((s) => s.id === sort.id);
+    player.setDynamicProperty(SORT, SORTS[(cur + 1) % SORTS.length].id);
+    setPage(player, 0);
+    return contentsChest(player);
+  }
+  if (sel === SLOT_SEARCH) return searchBox(player);
+  if (sel >= 0 && sel < slice.length) {
+    withdraw(player, slice[sel][0]);
+    return contentsChest(player);
+  }
+  // empty slots / page label: redraw
+  return contentsChest(player);
 }
 
 async function pageMenu(player) {
   try {
-    return await contentsGrid(player);
+    return await contentsChest(player);
   } catch (err) {
     try {
-      console.warn(`[backpack] grid contents failed, using list: ${err}`);
+      console.warn(`[backpack] chest form failed, using list: ${err}`);
     } catch {
       /* ignore */
     }
     return pageMenuList(player);
   }
 }
+
 
 async function pageMenuList(player) {
   const cfg = hydrateCfg(player, getCfg(player));
@@ -896,223 +882,6 @@ function withdraw(player, key) {
   } catch {
     /* ignore */
   }
-}
-
-// ---------------------------------------------------------------------------
-// Native chest view
-// ---------------------------------------------------------------------------
-
-function stackSizeOf(key) {
-  try {
-    const { typeId } = parseKey(key);
-    return new ItemStack(typeId, 1).maxAmount || 64;
-  } catch {
-    return 64;
-  }
-}
-
-/** Take n of key out of storage (returns how many were actually removed). */
-function removeStored(player, key, n) {
-  const b = bucketOf(key);
-  const shard = readShard(player, b);
-  const have = shard[key] ?? 0;
-  const take = Math.min(have, n);
-  if (take <= 0) return 0;
-  if (have - take <= 0) delete shard[key];
-  else shard[key] = have - take;
-  writeShard(player, b, shard);
-  return take;
-}
-
-function chestEntityOf(player) {
-  try {
-    const id = player.getDynamicProperty(CHEST_PROP);
-    if (typeof id !== "string" || !id) return undefined;
-    const ent = world.getEntity(id);
-    if (ent && ent.isValid !== false && ent.typeId === CHEST_ENTITY) return ent;
-  } catch {
-    /* stale id */
-  }
-  return undefined;
-}
-
-/** Read what the player left in the container and fold it back into storage. */
-function absorbChest(ent, quiet) {
-  try {
-    if (!ent || ent.isValid === false || ent.typeId !== CHEST_ENTITY) return;
-    const ownerId = String(ent.getDynamicProperty(CHEST_OWNER) ?? "");
-    const player = (ownerId && world.getEntity(ownerId)) || undefined;
-    if (!player) return; // owner offline: keep the entity so the items survive
-    const container = ent.getComponent("minecraft:inventory")?.container;
-    let types = 0;
-    let total = 0;
-    if (container) {
-      for (let i = 0; i < container.size; i++) {
-        const item = container.getItem(i);
-        if (!item || !item.amount) continue;
-        container.setItem(i, undefined);
-        const key = keyOfStack(item);
-        const failed = addStored(player, key, item.amount);
-        if (!failed) {
-          types++;
-          total += item.amount;
-        } else {
-          // storage full: hand the stack back instead of deleting it
-          let left = item;
-          try {
-            left = player.getComponent("minecraft:inventory")?.container?.addItem(item) ?? item;
-          } catch {
-            /* keep it */
-          }
-          if (left && left.amount > 0) {
-            try {
-              player.dimension.spawnItem(left, player.location);
-            } catch {
-              /* ignore */
-            }
-          }
-          try {
-            player.sendMessage("\u00a7eBackpack storage full - item returned to you");
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-    }
-    ent.remove();
-    try {
-      player.setDynamicProperty(CHEST_PROP, undefined);
-    } catch {
-      /* ignore */
-    }
-    if (!quiet) {
-      try {
-        player.sendMessage(`\u00a77Backpack packed up: \u00a7f${types}\u00a77 types, \u00a7f${total}\u00a77 items`);
-      } catch {
-        /* ignore */
-      }
-    }
-  } catch (err) {
-    try {
-      console.warn(`[backpack] chest absorb failed: ${err}`);
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
-/** Absorb any set-down backpack entity that belongs to this player. */
-function sweepChests(player) {
-  try {
-    for (const dimId of ["minecraft:overworld", "minecraft:nether", "minecraft:the_end"]) {
-      const dim = world.getDimension(dimId);
-      for (const ent of dim.getEntities({ type: CHEST_ENTITY }) ?? []) {
-        if (String(ent.getDynamicProperty(CHEST_OWNER) ?? "") === player.id) absorbChest(ent, true);
-      }
-    }
-  } catch {
-    /* ignore */
-  }
-}
-
-/**
- * Set the backpack down in front of the player as a real 54-slot container
- * entity filled with the current view's items. Returns false when there is
- * nothing to show (or spawning failed and the caller should fall back).
- */
-function setDownBackpack(player, quiet) {
-  let ent;
-  try {
-    const prev = chestEntityOf(player);
-    if (prev) absorbChest(prev, true);
-    const cfg = hydrateCfg(player, getCfg(player));
-    const view = getView(player);
-    // the native chest has no search box: always show the whole active view
-    setQuery(player, "");
-    const rows = sortRows(
-      Object.entries(getCounts(player)).filter(([k, n]) => n > 0 && matchesView(k, cfg, view)),
-      getSort(player).id,
-    );
-    if (!rows.length) {
-      if (!quiet) {
-        try {
-          player.sendMessage("\u00a7eBackpack is empty - pick items up while wearing it");
-        } catch {
-          /* ignore */
-        }
-      }
-      return false;
-    }
-    // build the stacks first so a failure cannot half-remove the storage
-    const stacks = [];
-    let overflow = 0;
-    for (const [key, n] of rows) {
-      let left = n;
-      const size = stackSizeOf(key);
-      while (left > 0) {
-        const take = Math.min(left, size);
-        if (stacks.length >= CHEST_SLOTS) {
-          overflow += take;
-        } else {
-          stacks.push({ key, take, stack: buildStack(key, take) });
-        }
-        left -= take;
-      }
-    }
-    const rot = player.getRotation?.() ?? { x: 0, y: 0 };
-    const yaw = (Number(rot.y) || 0) * (Math.PI / 180);
-    const loc = {
-      x: player.location.x - Math.sin(yaw) * 1.1,
-      y: player.location.y + 0.1,
-      z: player.location.z + Math.cos(yaw) * 1.1,
-    };
-    const dim = player.dimension ?? world.getDimension("minecraft:overworld");
-    ent = dim.spawnEntity(CHEST_ENTITY, loc);
-    const container = ent.getComponent("minecraft:inventory")?.container;
-    if (!container) throw new Error("bpstore has no container");
-    let placed = 0;
-    let total = 0;
-    for (const row of stacks) {
-      container.setItem(placed, row.stack);
-      removeStored(player, row.key, row.take);
-      placed++;
-      total += row.take;
-    }
-    ent.setDynamicProperty(CHEST_OWNER, player.id);
-    player.setDynamicProperty(CHEST_PROP, ent.id);
-    if (!quiet) {
-      const extra = overflow > 0 ? ` (showing ${placed} stacks, ${overflow} more stay in storage)` : "";
-      try {
-        player.sendMessage(`\u00a7aBackpack set down - \u00a7ftap it\u00a7r\u00a7a to open\u00a7r (${total} items)${extra}`);
-      } catch {
-        /* ignore */
-      }
-    }
-    return true;
-  } catch (err) {
-    try {
-      console.warn(`[backpack] set down failed: ${err}`);
-    } catch {
-      /* ignore */
-    }
-    if (ent) {
-      try {
-        absorbChest(ent, true);
-      } catch {
-        /* ignore */
-      }
-    }
-    return false;
-  }
-}
-
-function openBackpackChest(player) {
-  system.run(() => {
-    if (!setDownBackpack(player, false)) {
-      // no entity (or nothing stored): fall back to the script form view
-      openBackpackMenu(player);
-    }
-  });
 }
 
 async function groupsMenu(player) {
@@ -1730,10 +1499,7 @@ async function groupMenu(player) {
   setView(player, view);
   setQuery(player, "");
   setPage(player, 0);
-  // native chest view; the script form grid is the fallback when the container
-  // entity cannot be spawned (or there is nothing to show yet)
-  if (!setDownBackpack(player, false)) return pageMenu(player);
-  return undefined;
+  return pageMenu(player);
 }
 
 function openBackpackMenu(player) {
@@ -1911,63 +1677,17 @@ export function initBackpack() {
       }
     });
 
-  // Console friendly trigger: crouch + Jump (crouch + A on an Xbox) sets the
-  // backpack down as a real container entity; the player then taps it for the
-  // vanilla chest screen. Double-tap crouch opens the groups / rules menu.
-  const sneakTaps = new Map();
+  // Console friendly trigger: crouch + Jump (crouch + A on an Xbox) opens the
+  // backpack menu.
   world.afterEvents.playerButtonInput?.subscribe((event) => {
     try {
       const player = event.player;
       if (!player) return;
       if (String(event.newButtonState) !== "Pressed") return;
+      if (String(event.button) !== "Jump") return;
+      if (!player.isSneaking) return;
       if (!isWearingBackpack(player)) return;
-      const button = String(event.button);
-      if (button === "Jump") {
-        if (!player.isSneaking) return;
-        openBackpackChest(player);
-        return;
-      }
-      if (button === "Sneak") {
-        const now = Date.now();
-        const last = sneakTaps.get(player.id) ?? 0;
-        sneakTaps.set(player.id, now);
-        if (now - last <= 400) {
-          sneakTaps.set(player.id, 0);
-          openBackpackMenu(player);
-        }
-      }
-    } catch {
-      /* ignore */
-    }
-  });
-
-  // Closing the chest screen (or the entity going away) folds the remaining
-  // items back into the virtual storage.
-  world.afterEvents.entityContainerClosed?.subscribe((event) => {
-    try {
-      if (event.entity?.typeId === CHEST_ENTITY) absorbChest(event.entity, false);
-    } catch {
-      /* ignore */
-    }
-  });
-
-  // If the set-down backpack somehow dies (it is set up to take no damage),
-  // never drop the contents on the floor: fold them back into storage.
-  world.afterEvents.entityDie?.subscribe((event) => {
-    try {
-      const ent = event.deadEntity;
-      if (ent?.typeId === CHEST_ENTITY) absorbChest(ent, false);
-    } catch {
-      /* ignore */
-    }
-  });
-
-  // A backpack entity left in the world from a previous session is picked up
-  // again as soon as its owner joins.
-  world.afterEvents.playerSpawn?.subscribe((event) => {
-    try {
-      if (event.initialSpawn === false) return;
-      sweepChests(event.player);
+      openBackpackMenu(player);
     } catch {
       /* ignore */
     }

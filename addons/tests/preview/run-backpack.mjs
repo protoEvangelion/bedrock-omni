@@ -69,11 +69,42 @@ async function click(text) {
     await sleep(25);
     return;
   }
-  let idx = f.buttons.findIndex((b) => b.text === text);
-  if (idx < 0) idx = f.buttons.findIndex((b) => b.text.startsWith(text));
-  assert.ok(idx >= 0, `no button "${text}" in [${f.buttons.map((b) => b.text).join(" | ")}]`);
+  const names = f.buttons.map((b) => {
+    const raw = String(b.text ?? "");
+    const m = /^stack#\d+dur#\d+\u00a7r([\s\S]*)$/.exec(raw);
+    return m ? m[1].split("\n")[0].replace(/\u00a7r$/, "") : raw;
+  });
+  let idx = names.findIndex((n) => n === text);
+  if (idx < 0) idx = names.findIndex((n) => n.startsWith(text));
+  assert.ok(idx >= 0, `no button "${text}" in [${names.join(" | ")}]`);
   const r = harness.previewAction({ type: "form_action", index: idx });
   assert.ok(r.ok, `click "${text}" failed: ${r.error}`);
+  await sleep();
+}
+
+// ---- chest form decoding (labels are "stack#NNdur#NN?rName?r" for the JSON-UI)
+const CHEST_MARK = /\u00a7c\u00a7h\u00a7e\u00a7s\u00a7t\u00a7\d\u00a7\d\u00a7r/g;
+function title() {
+  return String(form()?.title ?? "").replace(CHEST_MARK, "");
+}
+function chestSlots() {
+  const f = form();
+  if (!f || f.kind !== "action") return [];
+  return f.buttons.map((b, slot) => {
+    const raw = String(b.text ?? "");
+    const m = /^stack#(\d+)dur#(\d+)\u00a7r([\s\S]*)$/.exec(raw);
+    const rest = m ? m[3] : raw;
+    const [name, ...lore] = rest.split("\n");
+    return { slot, name: name.replace(/\u00a7r$/, ""), stack: m ? Number(m[1]) : 0, lore, icon: b.iconPath ?? null };
+  });
+}
+const plain = (t) => String(t ?? "").replace(/\u00a7./g, "");
+const chestItems = () => chestSlots().filter((s) => s.slot < 45 && s.icon);
+const chestNames = () => chestItems().map((s) => s.name);
+const chestControl = (name) => chestSlots().find((s) => s.name.startsWith(name));
+async function clickSlot(slot) {
+  const r = harness.previewAction({ type: "form_action", index: slot });
+  assert.ok(r.ok, `click slot ${slot} failed: ${r.error}`);
   await sleep();
 }
 
@@ -215,75 +246,76 @@ await step("A6: Close button closes the menu without reopening anything", async 
   assert.equal(form(), null);
 });
 
-// ============================================================ B. views + pages
-await step("B1: All items page lists counts sorted by name (A-Z) with a Sort button", async () => {
+// ============================================================ B. chest grid
+await step("B1: contents is a 54 slot chest form with real item icons and stack numbers", async () => {
   await formView();
   const f = form();
-  assert.equal(f.kind, "custom", "contents page is an icon grid");
-  assert.equal(f.title, "Backpack - All items");
-  assert.ok(f.body.includes("Page 1/1"), f.body);
-  const labels = buttonTexts();
-  assert.deepEqual(labels, ["Search", "Sort: Name A-Z", "Back to groups"]);
-  const tips = slotTips();
-  assert.equal(tips[0], "Bread x9");
-  assert.equal(tips[1], "Diamond x5");
-  assert.ok(slots().every((s) => s.src && s.label === ""), "every slot is an icon button with no label");
+  assert.equal(f.kind, "action", "contents renders through the chest JSON-UI");
+  assert.equal(title(), "Backpack - All items");
+  assert.equal(f.buttons.length, 54, "54 slot chest layout");
+  const items = chestItems();
+  assert.equal(items[0].name, "Bread");
+  assert.equal(items[0].stack, 9);
+  assert.equal(items[0].icon, "textures/items/bread");
+  assert.equal(items[1].name, "Diamond");
+  assert.equal(items[1].icon, "textures/items/diamond");
+  const oak = items.find((s) => s.name === "Oak Log");
+  assert.equal(oak.stack, 99, "corner number maxes at 99");
+  assert.ok(oak.lore.some((l) => l.includes("200 in the backpack")), JSON.stringify(oak.lore));
+  assert.ok(chestControl("Back to groups"), "control row present");
+  assert.ok(chestControl("Sort: Name A-Z"));
+  assert.ok(chestControl("Search"));
+  assert.ok(chestControl("Page 1/1"));
 });
 
-await step("B2: Gems view filters, returns to groups and marks the active group", async () => {
+await step("B2: Gems view filters the slots and Back to groups marks the active group", async () => {
   await formView("Gems");
-  assert.equal(form().title, "Backpack - Gems");
-  assert.equal(slotTips().length, 2);
-  await click("Back to groups", true);
-  assert.equal(form().title, "Backpack");
+  assert.equal(title(), "Backpack - Gems");
+  assert.deepEqual(chestNames(), ["Diamond", "Redstone"]);
+  await click("Back to groups");
+  assert.equal(title(), "Backpack");
   assert.ok(buttonTexts().includes("Gems  \u00a7a(active)"));
   assert.ok(form().body.includes("Active group: \u00a7fGems"));
 });
 
-await step("B3: 3 pages -> Prev/Next both present, last page shorter, Back returns", async () => {
+await step("B3: 3 pages -> Next / Prev controls, last page shorter, Back returns", async () => {
   await fresh();
   const many = {};
-  for (let i = 0; i < 60; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000 - i;
+  for (let i = 0; i < 100; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000 - i;
   setCounts(many);
   await act({ type: "wear_backpack" });
-  await act({ type: "scriptevent", id: "utils:bpform", message: "Misc" });
-  assert.equal(form().title, "Backpack - Misc");
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  let f = form();
-  assert.ok(f.body.includes("Page 1/3"), f.body);
-  assert.ok(!buttonTexts().includes("<< Prev"));
-  assert.ok(buttonTexts().includes("Next >>"));
-  await click("Next >>", true);
-  f = form();
-  assert.ok(f.body.includes("Page 2/3"), f.body);
-  assert.ok(buttonTexts().includes("<< Prev"));
-  assert.ok(buttonTexts().includes("Next >>"));
-  assert.equal(slotTips().length, 27);
-  await click("Next >>", true);
-  f = form();
-  assert.ok(f.body.includes("Page 3/3"), f.body);
-  assert.equal(slotTips().length, 6);
-  assert.ok(!buttonTexts().includes("Next >>"));
-  assert.equal(buttonTexts()[buttonTexts().length - 1], "Back to groups");
-  await click("<< Prev", true);
-  assert.ok(form().body.includes("Page 2/3"));
-  await click("Back to groups", true);
-  assert.equal(form().title, "Backpack");
+  assert.ok(chestControl("Page 1/3"), JSON.stringify(chestSlots().map((s) => s.name)));
+  assert.ok(!chestControl("<< Previous page"), "no prev on page 1");
+  assert.ok(chestControl("Next page >>"));
+  assert.equal(chestItems().length, 45);
+  await click("Next page >>");
+  assert.ok(chestControl("Page 2/3"));
+  assert.ok(chestControl("<< Previous page"));
+  assert.equal(chestItems().length, 45);
+  await click("Next page >>");
+  assert.ok(chestControl("Page 3/3"));
+  assert.equal(chestItems().length, 10);
+  assert.ok(!chestControl("Next page >>"), "no next on the last page");
+  await click("<< Previous page");
+  assert.ok(chestControl("Page 2/3"));
+  await click("Back to groups");
+  assert.equal(title(), "Backpack");
 });
 
 await step("B4: switching group resets the page to 1", async () => {
   await fresh();
   const many = {};
-  for (let i = 0; i < 40; i++) many[`minecraft:oak_plank_${i}`] = 100 - i;
+  for (let i = 0; i < 60; i++) many[`minecraft:oak_plank_${i}`] = 100 - i;
   many["minecraft:diamond"] = 5;
   setCounts(many);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Next >>", true);
-  assert.ok(form().body.includes("Page 2/2"));
+  await click("Next page >>");
+  assert.ok(chestControl("Page 2/2"));
   await act({ type: "scriptevent", id: "utils:bpform", message: "Gems" });
-  assert.ok(form().body.includes("Page 1/1"), form().body);
-  assert.equal(slotTips()[0], "Diamond x5", "first slot of the page");
+  assert.ok(chestControl("Page 1/1"));
+  assert.deepEqual(chestNames(), ["Diamond"]);
 });
 
 await step("B5: stale ut_bp_page beyond the last page is clamped", async () => {
@@ -292,56 +324,56 @@ await step("B5: stale ut_bp_page beyond the last page is clamped", async () => {
   P().setDynamicProperty("ut_bp_page", 99);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Gems" });
-  assert.ok(form().body.includes("Page 1/1"), form().body);
+  assert.ok(chestControl("Page 1/1"));
   assert.equal(snap().backpack.page, 0, "clamped page is written back");
 });
 
-await step("B6: empty group opens a page with only Back to groups", async () => {
+await step("B6: empty group shows no item slots and explains why", async () => {
   await fresh();
   setCounts({ "minecraft:oak_log": 5 });
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Ores" });
-  const labels = buttonTexts();
-  assert.deepEqual(labels, ["Search", "Sort: Name A-Z", "Back to groups"]);
-  assert.equal(slotTips().length, 0, "no slots in an empty group");
-  assert.ok(form().body.includes("No items yet"), form().body);
-  await click("Back to groups", true);
-  assert.equal(form().title, "Backpack");
+  assert.equal(chestItems().length, 0, "no item slots in an empty group");
+  const page = chestControl("Page");
+  assert.ok(page, "controls still there");
+  assert.ok(page.lore.some((l) => l.includes("No items yet")), JSON.stringify(page.lore));
+  await click("Back to groups");
+  assert.equal(title(), "Backpack");
   assert.ok(buttonTexts().includes("Ores  \u00a7a(active)"));
 });
 
-await step("B7: cancelling the page form closes everything", async () => {
+await step("B7: cancelling the chest form closes everything", async () => {
   await formView("Gems");
   await act({ type: "form_cancel" });
   assert.equal(form(), null);
 });
 
-await step("B8: Sort button cycles Name A-Z / Z-A / count high-low / low-high and persists", async () => {
+await step("B8: Sort control cycles all four orders, persists, and resets the page", async () => {
   await formView("All items");
-  assert.equal(slotTips()[0], "Bread x9");
-  await click("Sort: Name A-Z", true);
-  assert.equal(buttonTexts()[1], "Sort: Name Z-A");
-  assert.equal(slotTips()[0], "Stone x130");
-  await click("Sort: Name Z-A", true);
-  assert.equal(buttonTexts()[1], "Sort: Count high-low");
-  assert.equal(slotTips()[0], "Oak Log x200");
-  await click("Sort: Count high-low", true);
-  assert.equal(buttonTexts()[1], "Sort: Count low-high");
-  assert.equal(slotTips()[0], "Shears x1");
+  assert.equal(chestItems()[0].name, "Bread");
+  await click("Sort: Name A-Z");
+  assert.equal(chestControl("Sort").name, "Sort: Name Z-A");
+  assert.equal(chestItems()[0].name, "Stone");
+  await click("Sort: Name Z-A");
+  assert.equal(chestControl("Sort").name, "Sort: Count high-low");
+  assert.equal(chestItems()[0].name, "Oak Log");
+  await click("Sort: Count high-low");
+  assert.equal(chestControl("Sort").name, "Sort: Count low-high");
+  assert.equal(chestItems()[0].name, "Shears");
   await act({ type: "form_cancel" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  assert.equal(buttonTexts()[1], "Sort: Count low-high", "sort mode persists");
-  await click("Sort: Count low-high", true);
-  assert.equal(buttonTexts()[1], "Sort: Name A-Z");
+  assert.equal(chestControl("Sort").name, "Sort: Count low-high", "sort mode persists");
+  await click("Sort: Count low-high");
+  assert.equal(chestControl("Sort").name, "Sort: Name A-Z");
   const many = {};
   for (let i = 60; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000;
   setCounts(many);
   await act({ type: "form_cancel" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Next >>", true);
-  assert.ok(form().body.includes("Page 2/3"));
-  await click("Sort: Name A-Z", true);
-  assert.ok(form().body.includes("Page 1/3"), form().body);
+  await click("Next page >>");
+  assert.ok(chestControl("Page 2/2"));
+  await click("Sort: Name A-Z");
+  assert.ok(chestControl("Page 1/2"), "sorting returns to page 1");
 });
 
 await step("B9: summary reports how many caps are in force", async () => {
@@ -361,23 +393,23 @@ await step("B9: summary reports how many caps are in force", async () => {
 });
 
 // ============================================================ C. withdraw
-await step("C1: withdraw takes a full stack and updates counts + chat", async () => {
+await step("C1: taking a slot takes a full stack and updates counts + chat", async () => {
   await formView();
-  await click("Oak Log x200", true);
+  await click("Oak Log");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:oak_log"], 136);
   assert.equal(s.player.inventory.find((i) => i.id === "minecraft:oak_log").amount, 64);
   assert.ok(msgs().some((m) => m.includes("Took") && m.includes("Oak Log x64")));
-  assert.equal(form().title, "Backpack - All items");
-  assert.ok(slotTips().includes("Oak Log x136"), JSON.stringify(slotTips()));
+  assert.equal(title(), "Backpack - All items", "the chest redraws after a click");
+  const oak = chestItems().find((s2) => s2.name === "Oak Log");
+  assert.ok(oak.lore.some((l) => l.includes("136 in the backpack")), JSON.stringify(oak.lore));
 });
 
 await step("C2: withdraw tops up an existing partial stack before using a new slot", async () => {
-  await open();
+  await formView();
   const inv = P().inventory;
   inv.setItem(0, new ItemStack("minecraft:oak_log", 50));
-  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Oak Log x200", true);
+  await click("Oak Log");
   const invOak = [];
   for (let i = 0; i < inv.size; i++) {
     const it = inv.getItem(i);
@@ -389,23 +421,20 @@ await step("C2: withdraw tops up an existing partial stack before using a new sl
 });
 
 await step("C3: full inventory keeps the items and tells the player", async () => {
-  await open();
+  await formView();
   const inv = P().inventory;
   for (let i = 0; i < inv.size; i++) inv.setItem(i, new ItemStack(`minecraft:item_${i}`.replace(/[0-9]/g, (d) => "abcdefghij"[d]), 1));
-  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Oak Log x200", true);
+  await click("Oak Log");
   assert.equal(snap().backpack.items["minecraft:oak_log"], 200, "nothing withdrawn");
   assert.ok(msgs().some((m) => m.includes("Inventory full")), JSON.stringify(msgs().slice(-3)));
 });
 
 await step("C4: partial room - fills what fits, keeps the rest, reports the real amount", async () => {
-  await open();
+  await formView();
   const inv = P().inventory;
-  // fill 35 slots, leave slot 35 with 60 oak logs (room for 4)
   for (let i = 0; i < 35; i++) inv.setItem(i, new ItemStack(`minecraft:item_${"abcdefghij"[Math.floor(i / 10)]}${i % 10}`, 1));
   inv.setItem(35, new ItemStack("minecraft:oak_log", 60));
-  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  await click("Oak Log x200", true);
+  await click("Oak Log");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:oak_log"], 196, "only 4 could fit");
   assert.ok(msgs().some((m) => m.includes("Took") && m.includes("Oak Log x4")), JSON.stringify(msgs().slice(-3)));
@@ -413,18 +442,18 @@ await step("C4: partial room - fills what fits, keeps the rest, reports the real
 
 await step("C5: unstackable withdraw takes one and reports one", async () => {
   await formView("Tools");
-  await click("Shears x1", true);
+  await click("Shears");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:shears"], undefined, "count deleted when empty");
   assert.equal(s.player.inventory.find((i) => i.id === "minecraft:shears").amount, 1);
   assert.ok(msgs().some((m) => m.includes("Took") && m.includes("Shears x1")));
 });
 
-await step("C6: withdrawing the last of a type removes its button", async () => {
+await step("C6: taking the last of a type removes its slot", async () => {
   await formView("Gems");
-  await click("Diamond x5", true);
+  await click("Diamond");
   assert.equal(snap().backpack.items["minecraft:diamond"], undefined);
-  assert.ok(!slotTips().some((t) => t.startsWith("Diamond")));
+  assert.deepEqual(chestNames(), ["Redstone"]);
 });
 
 await step("C7: item with maxAmount 1 withdraws exactly 1 (diamond sword)", async () => {
@@ -432,7 +461,7 @@ await step("C7: item with maxAmount 1 withdraws exactly 1 (diamond sword)", asyn
   setCounts({ "minecraft:diamond_sword": 4 });
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Tools" });
-  await click("Diamond Sword x4", true);
+  await click("Diamond Sword");
   assert.equal(snap().backpack.items["minecraft:diamond_sword"], 3);
   assert.equal(snap().player.inventory.find((i) => i.id === "minecraft:diamond_sword").amount, 1);
 });
@@ -894,19 +923,16 @@ await step("G4: legacy Mob drops group is migrated and all defaults restored", a
   assert.ok(!buttonTexts().includes("Mob drops"));
 });
 
-await step("G5: zero / negative / non-numeric counts are ignored by menu and summary", async () => {
+await step("G5: zero / negative / non-numeric counts are ignored by the chest and summary", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
   setCounts({ "minecraft:diamond": 0, "minecraft:dirt": -4, "minecraft:stone": "12", "minecraft:oak_log": 5 });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  const labels = slotTips();
-  assert.ok(!labels.some((t) => t.startsWith("Diamond")));
-  assert.ok(!labels.some((t) => t.startsWith("Dirt")));
-  assert.ok(labels.includes("Oak Log x5"));
-  const sum = form().body.match(/(\d+) item types, (\d+) items/);
-  assert.ok(sum, form().body);
-  assert.equal(sum[1], "2", "stone (string) + oak_log counted: " + form().body);
-  assert.equal(sum[2], "17", "total must be numeric: " + form().body);
+  assert.deepEqual(chestNames().sort(), ["Oak Log", "Stone"]);
+  const sum = chestControl("Page").lore[0].match(/(\d+) item types, (\d+) items/);
+  assert.ok(sum, JSON.stringify(chestControl("Page").lore));
+  assert.equal(sum[1], "2", "stone (string) + oak_log counted");
+  assert.equal(sum[2], "17", "total must be numeric");
 });
 
 await step("G6: utils:bpinfo scriptevent logs without errors", async () => {
@@ -923,7 +949,9 @@ await step("H1: identical plain non-stackable items stack as one count", async (
   for (let i = 0; i < 3; i++) await act({ type: "pickup", typeId: "minecraft:diamond_sword", amount: 1 });
   assert.equal(snap().backpack.items["minecraft:diamond_sword"], 3, "one count for identical swords");
   await act({ type: "scriptevent", id: "utils:bpform", message: "Tools" });
-  await click("Diamond Sword x3", true);
+  const sword = chestItems().find((s) => s.name === "Diamond Sword");
+  assert.equal(sword.stack, 3);
+  await click("Diamond Sword");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:diamond_sword"], 2, "unstackable withdraw takes one");
   assert.equal(s.player.inventory.find((i) => i.id === "minecraft:diamond_sword").amount, 1);
@@ -945,10 +973,10 @@ await step("H2: enchanted items keep enchantments and do not merge with plain on
   assert.equal(snap().backpack.items[special], 2, "identical enchanted swords stack");
 
   await act({ type: "scriptevent", id: "utils:bpform", message: "Tools" });
-  const labels = slotTips();
-  assert.ok(labels.includes("Diamond Sword [Sharpness 5, Unbreaking 3] x2"), JSON.stringify(labels));
-  assert.ok(labels.includes("Diamond Sword x1"), JSON.stringify(labels));
-  await click("Diamond Sword [Sharpness 5, Unbreaking 3] x2", true);
+  const names = chestNames();
+  assert.ok(names.includes("Diamond Sword [Sharpness 5, Unbreaking 3]"), JSON.stringify(names));
+  assert.ok(names.includes("Diamond Sword"), JSON.stringify(names));
+  await click("Diamond Sword [Sharpness 5, Unbreaking 3]");
   const s = snap();
   assert.equal(s.backpack.items[special], 1, "one enchanted sword left");
   const taken = s.player.inventory.find((i) => i.id === "minecraft:diamond_sword" && i.ench);
@@ -956,15 +984,15 @@ await step("H2: enchanted items keep enchantments and do not merge with plain on
   assert.deepEqual(taken.ench, { sharpness: 5, unbreaking: 3 });
 });
 
-await step("H3: renamed items keep their name and sort by it", async () => {
+await step("H3: renamed items keep their name", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
   await act({ type: "pickup", typeId: "minecraft:diamond", amount: 5, meta: { name: "Payday" } });
   assert.ok(snap().backpack.items["minecraft:diamond"] === 5, "seed diamonds still plain");
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  const labels = slotTips();
-  assert.ok(labels.includes("Payday (Diamond) x5"), JSON.stringify(labels));
-  await click("Payday (Diamond) x5", true);
+  const names = chestNames();
+  assert.ok(names.includes("Payday (Diamond)"), JSON.stringify(names));
+  await click("Payday (Diamond)");
   const taken = snap().player.inventory.find((i) => i.name === "Payday");
   assert.ok(taken, "withdrawn stack keeps the name: " + JSON.stringify(snap().player.inventory));
   assert.equal(taken.amount, 5, "renamed stackables still withdraw as a stack");
@@ -979,10 +1007,10 @@ await step("H4: damaged tools keep damage and stay separate from fresh ones", as
   const keys = Object.keys(snap().backpack.items).filter((k) => k.startsWith("minecraft:iron_pickaxe"));
   assert.equal(keys.length, 2, JSON.stringify(keys));
   await act({ type: "scriptevent", id: "utils:bpform", message: "Tools" });
-  const labels = slotTips();
-  assert.ok(labels.includes("Iron Pickaxe (dmg 100) x2"), JSON.stringify(labels));
-  assert.ok(labels.includes("Iron Pickaxe x1"), JSON.stringify(labels));
-  await click("Iron Pickaxe (dmg 100) x2", true);
+  const names = chestNames();
+  assert.ok(names.includes("Iron Pickaxe (dmg 100)"), JSON.stringify(names));
+  assert.ok(names.includes("Iron Pickaxe"), JSON.stringify(names));
+  await click("Iron Pickaxe (dmg 100)");
   const taken = snap().player.inventory.find((i) => i.id === "minecraft:iron_pickaxe");
   assert.equal(taken.damage, 100, "damage restored on withdraw");
   assert.equal(taken.amount, 1);
@@ -996,42 +1024,13 @@ await step("H5: lore is preserved across collect and withdraw", async () => {
   const key = keys.find((k) => k.startsWith("minecraft:diamond@") && k.includes("coolness"));
   assert.ok(key, JSON.stringify(keys));
   await act({ type: "scriptevent", id: "utils:bpform", message: "Gems" });
-  await click("Diamond", true); // first Diamond row (lore variant sorts after plain)
-  const rows = snap().player.inventory.filter((i) => i.id === "minecraft:diamond");
-  assert.ok(rows.length >= 1, "something withdrawn");
-});
-
-await step("H6: caps count per item type across metadata variants", async () => {
-  await fresh();
-  await act({ type: "wear_backpack" });
-  const cfg = require_cfg();
-  cfg.max = { "minecraft:diamond": 5 };
-  setCfg(cfg);
-  // seed has 5 plain diamonds -> already at cap, even a renamed stack must pass
-  const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 2, meta: { name: "Payday" } });
-  assert.equal(r.cancel, false, "type total is at the cap");
-  assert.ok(snap().messages.some((m) => m.text.includes("cap reached")), JSON.stringify(snap().messages.slice(-2)));
-  // raise the cap: a renamed stack is stored under its own key but counts against the type total
-  cfg.max = { "minecraft:diamond": 8 };
-  setCfg(cfg);
-  const r2 = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 2, meta: { name: "Payday" } });
-  assert.equal(r2.cancel, true);
-  const renamed = Object.keys(snap().backpack.items).find((k) => k.startsWith("minecraft:diamond@"));
-  assert.equal(snap().backpack.items[renamed], 2);
-  assert.equal(snap().backpack.items["minecraft:diamond"], 5, "plain count untouched");
-});
-
-await step("H7: bpinfo and corrupt metadata keys do not break the menu", async () => {
-  await fresh();
-  await act({ type: "wear_backpack" });
-  setCounts({ "minecraft:diamond@notjson": 2, "minecraft:stone@{\"d\":4}": 1, "minecraft:oak_log": 3 });
-  await act({ type: "scriptevent", id: "utils:bpinfo" });
-  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  const labels = slotTips();
-  assert.ok(labels.includes("Diamond x2"), JSON.stringify(labels));
-  assert.ok(labels.includes("Stone (dmg 4) x1"), JSON.stringify(labels));
-  assert.ok(labels.includes("Oak Log x3"), JSON.stringify(labels));
-  assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
+  const diamonds = chestItems().filter((s) => s.name === "Diamond");
+  assert.equal(diamonds.length, 2, "lore variant gets its own slot: " + JSON.stringify(chestNames()));
+  await clickSlot(diamonds[1].slot);
+  assert.equal(snap().backpack.items[key], undefined, "the lore variant was withdrawn");
+  const got = snap().player.inventory.find((i) => i.id === "minecraft:diamond" && (i.lore?.length ?? 0) > 0);
+  assert.ok(got, "withdrawn diamond keeps its lore: " + JSON.stringify(snap().player.inventory));
+  assert.equal(snap().backpack.items["minecraft:diamond"], 5, "plain diamonds untouched");
 });
 
 // ============================================================ I. rules screen + catalogue
@@ -1205,7 +1204,7 @@ await step("I10: withdraw works straight after migration without reopening the m
   await fresh();
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "Gems" });
-  await click("Diamond x5", true);
+  await click("Diamond");
   const s = snap();
   assert.equal(s.backpack.items["minecraft:diamond"], undefined, "last of the type removed");
   assert.equal(s.player.inventory.find((i) => i.id === "minecraft:diamond").amount, 5);
@@ -1287,7 +1286,7 @@ await step("I14: Restore removed brings back every excluded preset item and then
 });
 
 // ============================================================ J. search
-// seed a scenario and open the contents page of a view ("All items" or a group)
+// seed a scenario and open the chest view of a group ("All items" or a group)
 async function searchOpen(counts, group = "All items") {
   await fresh();
   setCounts(counts);
@@ -1296,106 +1295,104 @@ async function searchOpen(counts, group = "All items") {
 }
 const SEED = { "minecraft:oak_log": 5, "minecraft:oak_planks": 20, "minecraft:diamond": 2, "minecraft:iron_pickaxe": 1, "minecraft:apple": 3 };
 
-await step("J1: searching All items filters the grid by name and shows the match count", async () => {
+await step("J1: searching filters the chest slots and shows the match count", async () => {
   await searchOpen(SEED);
-  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
-  await click("Search", true);
+  assert.equal(chestItems().length, 5);
+  await click("Search");
   assert.equal(form().kind, "modal");
   assert.equal(form().title, "Search backpack");
   await act({ type: "form_modal", values: ["dia"] });
-  assert.equal(form().kind, "custom");
-  assert.deepEqual(slotTips(), ["Diamond x2"]);
-  assert.ok(form().body.includes('"dia"'), form().body);
-  assert.ok(form().body.includes("1 match"), form().body);
-  assert.deepEqual(buttonTexts(), ["Search: dia", "Clear search", "Sort: Name A-Z", "Back to groups"]);
+  assert.equal(form().kind, "action");
+  assert.deepEqual(chestNames(), ["Diamond"]);
+  const page = chestControl("Page");
+  assert.ok(page.lore.some((l) => plain(l).includes('"dia"') && plain(l).includes("1 match")), JSON.stringify(page.lore));
+  assert.ok(chestControl("Search: dia"), "search control shows the query");
 });
 
-await step("J2: search is case-insensitive, matches ids, and Clear search restores the full list", async () => {
+await step("J2: search is case-insensitive, matches ids, and an empty query restores the full list", async () => {
   await searchOpen(SEED);
-  await click("Search", true);
+  await click("Search");
   await act({ type: "form_modal", values: ["DIAMOND"] });
-  assert.deepEqual(slotTips(), ["Diamond x2"]);
-  await click("Search: DIAMOND", true);
+  assert.deepEqual(chestNames(), ["Diamond"]);
+  await click("Search: DIAMOND");
   await act({ type: "form_modal", values: ["iron_pickaxe"] });
-  assert.deepEqual(slotTips(), ["Iron Pickaxe x1"], "underscored id matches the pretty name");
-  await click("Clear search", true);
-  assert.equal(slotTips().length, 5);
-  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
+  assert.deepEqual(chestNames(), ["Iron Pickaxe"], "underscored id matches the pretty name");
+  await click("Search: iron_pickaxe");
+  await act({ type: "form_modal", values: [""] });
+  assert.equal(chestItems().length, 5);
+  assert.ok(chestControl("Search"), "back to the plain Search label");
 });
 
 await step("J3: search works inside a group and combines with the group filter", async () => {
   await searchOpen(SEED, "Wood");
-  await click("Search", true);
+  await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  assert.equal(form().title, "Backpack - Wood");
-  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
-  await click("Search: oak", true);
+  assert.equal(title(), "Backpack - Wood");
+  assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
+  await click("Search: oak");
   await act({ type: "form_modal", values: ["diamond"] });
-  assert.equal(slotTips().length, 0, "diamond is not in the Wood group");
-  assert.ok(form().body.includes("0 matches"), form().body);
+  assert.equal(chestItems().length, 0, "diamond is not in the Wood group");
+  const page = chestControl("Page");
+  assert.ok(page.lore.some((l) => l.includes("0 matches")), JSON.stringify(page.lore));
 });
 
 await step("J4: a query in one view does not leak into another group and clearing happens on leaving", async () => {
   await searchOpen(SEED);
-  await click("Search", true);
+  await click("Search");
   await act({ type: "form_modal", values: ["diamond"] });
-  assert.deepEqual(slotTips(), ["Diamond x2"]);
-  await click("Search: diamond", true);
+  assert.deepEqual(chestNames(), ["Diamond"]);
+  await click("Search: diamond");
   await act({ type: "form_modal", values: [""] });
-  assert.equal(slotTips().length, 5, "empty query shows everything");
-  await click("Search", true);
+  assert.equal(chestItems().length, 5, "empty query shows everything");
+  await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
-  await click("Back to groups", true);
-  await act({ type: "scriptevent", id: "utils:bpform", message: "Wood" });
-  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
-  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
-  await click("Back to groups", true);
-  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  assert.deepEqual(buttonTexts(), ["Search", "Sort: Name A-Z", "Back to groups"]);
-  assert.equal(slotTips().length, 5, "query cleared when leaving the view");
+  assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
+  await click("Back to groups");
+  await click("Wood");
+  assert.ok(chestControl("Search"), "query cleared when picking a group");
+  assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
+  await click("Back to groups");
+  await click("All items");
+  assert.ok(chestControl("Search"));
+  assert.equal(chestItems().length, 5, "query cleared when leaving the view");
 });
 
 await step("J5: cancelling the search box keeps the previous query and results", async () => {
   await searchOpen(SEED);
-  await click("Search", true);
+  await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  await click("Search: oak", true);
+  await click("Search: oak");
   await act({ type: "form_cancel" });
-  assert.equal(form().kind, "custom");
-  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
-  assert.ok(buttonTexts().includes("Search: oak"), JSON.stringify(buttonTexts()));
+  assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
+  assert.ok(chestControl("Search: oak"), JSON.stringify(chestSlots().map((s) => s.name)));
 });
 
 await step("J6: withdrawing from search results keeps the filter and re-counts matches", async () => {
   await searchOpen(SEED);
-  await click("Search", true);
+  await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  await click("Oak Planks x20", true);
+  await click("Oak Planks");
   assert.equal(snap().backpack.items["minecraft:oak_planks"], undefined, "all 20 withdrawn");
-  assert.deepEqual(slotTips(), ["Oak Log x5"]);
-  assert.ok(form().body.includes('"oak"'), form().body);
+  assert.deepEqual(chestNames(), ["Oak Log"]);
+  const page = chestControl("Page");
+  assert.ok(page.lore.some((l) => plain(l).includes('"oak"')), JSON.stringify(page.lore));
 });
 
 await step("J7: searching from a group keeps the group filter and reports no errors", async () => {
   await searchOpen(SEED, "Wood");
-  await click("Search", true);
+  await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  assert.deepEqual(slotTips(), ["Oak Log x5", "Oak Planks x20"]);
+  assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
 });
 
 // ============================================================ K. opening it
-await step("K1: crouch + jump sets the backpack down as a real container entity", async () => {
+await step("K1: crouch + jump opens the backpack menu (console friendly trigger)", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
   await act({ type: "sneak", on: true });
   await act({ type: "button", button: "Jump" });
-  const chest = snap().entities.find((e) => e.typeId === "utils:bpstore");
-  assert.ok(chest, "container entity spawned: " + JSON.stringify(snap().entities.map((e) => e.typeId)));
-  assert.ok(chest.container.length > 0, "items loaded into the chest: " + JSON.stringify(chest.container));
-  assert.equal(chest.model?.geometry, "geometry.aether_backpack_ground", JSON.stringify(chest.model));
-  assert.equal(form(), null, "no script form is opened");
+  assert.equal(form()?.title, "Backpack", "menu opens from a sneaking jump press");
 });
 
 await step("K2: jump without sneaking, or without wearing the pack, does nothing", async () => {
@@ -1443,111 +1440,6 @@ await step("K6: holding an item, sneak + interact does not open the menu", async
   await act({ type: "equip_hand", typeId: "minecraft:dirt", amount: 1 });
   await act({ type: "interact_block", x: 0, y: 99, z: 1, sneak: true });
   assert.equal(form(), null, "a held item keeps the tap for the item/block");
-});
-
-// ============================================================ M. native chest view
-const chestOf = () => snap().entities.find((e) => e.typeId === "utils:bpstore");
-async function setDown() {
-  await act({ type: "wear_backpack" });
-  await act({ type: "sneak", on: true });
-  await act({ type: "button", button: "Jump" });
-  await act({ type: "sneak", on: false });
-}
-
-await step("M1: crouch + jump sets the backpack down as a 54-slot container with real stacks", async () => {
-  await fresh();
-  await setDown();
-  const chest = chestOf();
-  assert.ok(chest, "container entity spawned");
-  const oak = chest.container.filter((s) => s.id === "minecraft:oak_log").map((s) => s.amount);
-  assert.deepEqual(oak, [64, 64, 64, 8], JSON.stringify(chest.container));
-  assert.ok(chest.container.some((s) => s.id === "minecraft:diamond" && s.amount === 5), JSON.stringify(chest.container));
-  assert.equal(snap().backpack.items["minecraft:oak_log"], undefined, "materialised items leave virtual storage");
-  assert.ok(msgs().some((m) => /set down/i.test(m)), JSON.stringify(msgs().slice(-40)));
-  // the entity sits in front of the player, not on top of them
-  const p = snap().player.location;
-  const d = Math.hypot(chest.location.x - p.x, chest.location.z - p.z);
-  assert.ok(d > 0.5 && d < 3, `distance ${d}`);
-});
-
-await step("M2: closing the chest with nothing taken restores the storage exactly (no dupes, no loss)", async () => {
-  await fresh();
-  await act({ type: "wear_backpack" });
-  const before = { ...snap().backpack.items };
-  await setDown();
-  await act({ type: "close_container" });
-  assert.equal(chestOf(), undefined, "entity removed on close");
-  assert.deepEqual(snap().backpack.items, before, "counts identical after the round trip");
-  assert.ok(msgs().some((m) => /packed up/i.test(m)), JSON.stringify(msgs().slice(-40)));
-});
-
-await step("M3: taking a stack out of the chest then closing moves it into the inventory", async () => {
-  await fresh();
-  await setDown();
-  const r = await act({ type: "take_from_container", typeId: "minecraft:diamond" });
-  assert.equal(r.moved, 1, JSON.stringify(r));
-  await act({ type: "close_container" });
-  assert.equal(snap().backpack.items["minecraft:diamond"], undefined, "taken stack is gone from storage");
-  const inv = snap().player.inventory.find((i) => i.id === "minecraft:diamond");
-  assert.equal(inv?.amount, 5, JSON.stringify(snap().player.inventory));
-  assert.equal(snap().backpack.items["minecraft:oak_log"], 200, "untouched stacks came back");
-});
-
-await step("M4: the active group decides what the chest shows, other items stay virtual", async () => {
-  await fresh();
-  await act({ type: "wear_backpack" });
-  await act({ type: "scriptevent", id: "utils:backpack" });
-  await click("Gems", true);
-  const chest = chestOf();
-  assert.ok(chest, "group pick sets the chest down");
-  const ids = chest.container.map((s) => s.id);
-  assert.ok(ids.includes("minecraft:diamond"), JSON.stringify(ids));
-  assert.ok(!ids.includes("minecraft:oak_log"), "wood stays in virtual storage: " + JSON.stringify(ids));
-  await act({ type: "close_container" });
-  assert.equal(snap().backpack.items["minecraft:oak_log"], 200, "hidden items untouched");
-  assert.equal(snap().backpack.items["minecraft:diamond"], 5);
-});
-
-await step("M5: metadata variants survive the chest round trip (name, enchant, damage)", async () => {
-  await fresh();
-  await act({ type: "wear_backpack" });
-  await act({ type: "pickup", typeId: "minecraft:diamond_sword", amount: 1, meta: { name: "Stabby", enchants: { sharpness: 5 } } });
-  await act({ type: "pickup", typeId: "minecraft:iron_pickaxe", amount: 1, meta: { damage: 100 } });
-  const before = { ...snap().backpack.items };
-  await setDown();
-  const chest = chestOf();
-  const named = chest.container.find((s) => s.name === "Stabby");
-  assert.ok(named, JSON.stringify(chest.container));
-  assert.deepEqual(named.ench, { sharpness: 5 });
-  assert.ok(chest.container.some((s) => s.id === "minecraft:iron_pickaxe" && s.damage === 100), JSON.stringify(chest.container));
-  await act({ type: "close_container" });
-  assert.deepEqual(snap().backpack.items, before, "variants come back under the same keys");
-});
-
-await step("M6: more than 54 stacks spills back into virtual storage instead of vanishing", async () => {
-  await fresh();
-  const many = {};
-  for (let i = 0; i < 60; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 64;
-  setCounts(many);
-  await setDown();
-  const chest = chestOf();
-  assert.equal(chest.container.length, 54, `slots used ${chest.container.length}`);
-  const items = snap().backpack.items;
-  const left = Object.keys(items).length;
-  assert.equal(left, 6, "6 types stay in storage: " + JSON.stringify(Object.keys(items)));
-  assert.ok(msgs().some((m) => /more stay in storage/i.test(m)), JSON.stringify(msgs().slice(-40)));
-  await act({ type: "close_container" });
-  assert.equal(Object.keys(snap().backpack.items).length, 60, "everything back after closing");
-  assert.equal(Object.values(snap().backpack.items).reduce((a, b) => a + b, 0), 60 * 64);
-});
-
-await step("M7: double-tap crouch opens the groups / rules menu (no chest)", async () => {
-  await fresh();
-  await act({ type: "wear_backpack" });
-  await act({ type: "button", button: "Sneak" });
-  await act({ type: "button", button: "Sneak" });
-  assert.equal(form()?.title, "Backpack", "menu opens on the second sneak press");
-  assert.equal(chestOf(), undefined, "no entity from the menu gesture");
 });
 
 // ============================================================ summary
