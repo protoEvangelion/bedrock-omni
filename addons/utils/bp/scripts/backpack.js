@@ -1,11 +1,5 @@
 import { EnchantmentTypes, EquipmentSlot, ItemStack, system, world } from "@minecraft/server";
-import {
-  ActionFormData,
-  CustomForm,
-  ModalFormData,
-  ObservableBoolean,
-  ObservableString,
-} from "@minecraft/server-ui";
+import { ActionFormData, CustomForm, ModalFormData } from "@minecraft/server-ui";
 import { IDS } from "./config.js";
 import { CATALOG } from "./catalog.js";
 import { ChestForm } from "./chestform.js";
@@ -19,8 +13,11 @@ import { applyPickup, defaultConfig, groupOf, inGroup, matchPreset, presetLabel,
 // same chest slot) and as a lamp (lantern.js gives night vision while worn).
 //
 // Two separate screens:
-//   Backpack  - what it holds (view + withdraw), 27 per page
-//   Rules     - what it collects: one list per group, 27 slots x 10 pages
+//   Backpack  - what it holds (chest form view + withdraw), 60 per page
+//   Rules     - what it collects: chest form grids per group (60 per page,
+//               270 items max) plus a catalogue picker. Settings are always
+//               on: collector true, never auto-delete, caps enforced with the
+//               overflow left in the player's inventory.
 //
 // Storage budget: Bedrock allows 32,767 bytes per string dynamic property and
 // 128 KB in total per player. Contents are therefore hash-sharded across 12
@@ -45,13 +42,12 @@ const MAX_ITEMS_JSON = 30000;
 // Self-imposed share of the 128 KB per-player dynamic property budget.
 const CONTENT_BUDGET = 90000;
 
-const PER_PAGE = 27;
-const MAX_PAGES = 10;
-const MAX_RULES = PER_PAGE * MAX_PAGES;
-const GRID_COLS = 3;
+const PER_PAGE = 27; // legacy list fallback (pageMenuList) only
+const MAX_RULES = 270; // 60 item slots x 5 pages per group
 
-// Contents view: a 54 slot chest form (45 item slots + one row of controls) -
-// utils/rp/ui turns the form into a real chest screen, see chestform.js.
+// Chest layouts (utils/rp/ui/chest_server_form.json turns the form into a real
+// chest screen, see chestform.js). The 76 layout is used by the storage view,
+// the rules grid and the rules picker.
 const CHEST_SLOTS = 76;
 const TAB_ICONS = {
   wood: "minecraft:oak_log",
@@ -64,23 +60,16 @@ const TAB_ICONS = {
   blocks: "minecraft:stone",
 };
 const CHEST_PAGE = 60; // item slots per page (12 wide x 5 rows)
-const SIDEBAR_START = 60; // 9 group buttons (60..68) + Settings (69)
-const SLOT_SETTINGS = 69;
+const SIDEBAR_START = 60; // 9 view tabs (60..68) + cog (69)
+const SLOT_COG = 69; // rules root (All items) or the active group's rules
 const SLOT_PREV = 70;
 const SLOT_SORT = 71;
 const SLOT_SEARCH = 72;
 const SLOT_PAGE = 73;
 const SLOT_NEXT = 74;
-const SLOT_GROUPS = -1;
-const SLOT_BACK = -1;
-const ICON_ARROW = "textures/items/arrow";
 // resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
 const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
-/** Transparent tile: text-only buttons keep an image slot so rows line up. */
-const BLANK_ICON = "textures/ui/bp_blank.png";
-const ICON_PAGE = "textures/items/paper";
 const ICON_BACK = "textures/blocks/chest_side";
-const ICON_SORT = "textures/items/hopper";
 const ICON_SEARCH = "textures/items/compass";
 
 
@@ -407,20 +396,18 @@ function effectiveGroup(group, rules) {
   return { name: group.name, preset: group.preset, items, removed: rules.r };
 }
 
-/** Config with every group resolved, for inGroup / rule matching. */
+/** Config with every group resolved, for inGroup / rule matching. Collector
+ *  is always on and auto-delete is always off: stored toggles are ignored so
+ *  an old save can never turn pickups into deletions. */
 function hydrateCfg(player, cfg) {
   return {
     ...cfg,
+    collector: true,
+    deleteUnmatched: false,
+    ignore: Array.isArray(cfg.ignore) ? cfg.ignore : [],
+    max: cfg.max && typeof cfg.max === "object" ? cfg.max : {},
     groups: cfg.groups.map((g, i) => effectiveGroup(g, rulesOf(player, i))),
   };
-}
-
-function heldItem(player) {
-  try {
-    return player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand);
-  } catch {
-    return undefined;
-  }
 }
 
 function getCfg(player) {
@@ -429,10 +416,11 @@ function getCfg(player) {
     if (typeof raw === "string") {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.groups)) {
-        // older saves may predate a field (ignore / max); normalise so the
-        // menus and the pickup rule never read undefined
-        parsed.collector = parsed.collector !== false;
-        parsed.deleteUnmatched = !!parsed.deleteUnmatched;
+        // Settings are always-on now: collector true, auto-delete false.
+        // Older saves may still hold the old toggles; force the safe values
+        // (ignore / max / groups stay backwards compatible).
+        parsed.collector = true;
+        parsed.deleteUnmatched = false;
         parsed.ignore = Array.isArray(parsed.ignore) ? parsed.ignore.filter((x) => typeof x === "string") : [];
         parsed.max = parsed.max && typeof parsed.max === "object" ? parsed.max : {};
         for (const g of parsed.groups) {
@@ -535,144 +523,20 @@ function summary(player, cfg) {
   return `${types} item types, ${total} items${caps ? ` | ${caps} cap${caps === 1 ? "" : "s"}` : ""}`;
 }
 
-// ---------------------------------------------------------------------------
-// Slot grid (data-driven CustomForm)
-//
-// 3 x 9 icon slots, one button per slot: icon only, item name + count on the
-// hover tooltip. Everything is bound to observables, so picking a slot
-// updates the screen in place instead of closing and reopening forms.
-// ---------------------------------------------------------------------------
-
-class SlotGrid {
-  constructor(player, title, topTitle, topSub) {
-    this.player = player;
-    this.formTitle = typeof title === "string" ? new ObservableString(title) : title;
-    this.form = new CustomForm(player, this.formTitle);
-    this.title = new ObservableString(topTitle ?? "");
-    this.sub = new ObservableString(topSub ?? "");
-    this.form.label(this.title);
-    this.form.label(this.sub);
-    this.topCells = [];
-    for (let i = 0; i < GRID_COLS; i++) this.topCells.push(this.makeCell());
-    this.form.multiButtonRow(this.topCells.map((c) => c.button));
-    this.cells = [];
-    for (let r = 0; r < PER_PAGE / GRID_COLS; r++) {
-      const row = [];
-      for (let c = 0; c < GRID_COLS; c++) row.push(this.makeCell());
-      this.cells.push(row);
-      this.form.multiButtonRow(row.map((cell) => cell.button));
-    }
-    this.navCells = [];
-    for (let i = 0; i < GRID_COLS; i++) this.navCells.push(this.makeCell());
-    this.form.multiButtonRow(this.navCells.map((c) => c.button));
-    this.footCells = [];
-    for (let i = 0; i < 2; i++) this.footCells.push(this.makeCell());
-    this.form.multiButtonRow(this.footCells.map((c) => c.button));
-    this.form.closeButton();
-  }
-
-  makeCell() {
-    const cell = {
-      label: new ObservableString(" "),
-      tooltip: new ObservableString(""),
-      visible: new ObservableBoolean(false),
-      src: new ObservableString(BLANK_ICON),
-      onClick: () => {},
-    };
-    cell.button = {
-      label: cell.label,
-      onClick: () => {
-        try {
-          cell.onClick();
-        } catch (err) {
-          try {
-            console.warn(`[backpack] slot click failed: ${err}`);
-          } catch {
-            /* ignore */
-          }
-        }
-      },
-      options: {
-        visible: cell.visible,
-        tooltip: cell.tooltip,
-        imageDetails: { imagePackId: ICON_PACK, imageSrc: cell.src },
-      },
-    };
-    return cell;
-  }
-
-  /** items: [{ tooltip, src, onClick }] - extra slots are hidden. */
-  setSlots(slots) {
-    let i = 0;
-    for (const row of this.cells) {
-      for (const cell of row) {
-        const s = slots[i++];
-        if (!s) {
-          cell.visible.setData(false);
-          cell.onClick = () => {};
-          continue;
-        }
-        cell.visible.setData(true);
-        cell.label.setData(" ");
-        cell.tooltip.setData(s.tooltip);
-        cell.src.setData(s.src ?? FALLBACK_ICON);
-        cell.onClick = s.onClick;
-      }
-    }
-  }
-
-  /** cells: [{ label, tooltip, visible, onClick }] (3 per row) */
-  setRow(cells, rowCells) {
-    cells.forEach((cell, i) => {
-      const c = rowCells[i];
-      if (!c || c.visible === false) {
-        cell.visible.setData(false);
-        cell.onClick = () => {};
-        return;
-      }
-      cell.visible.setData(true);
-      cell.label.setData(c.label ?? "");
-      cell.tooltip.setData(c.tooltip ?? "");
-      cell.src.setData(c.src ?? BLANK_ICON);
-      cell.onClick = c.onClick ?? (() => {});
-    });
-  }
-
-  /** Close this screen and open another one on the next tick. */
-  then(fn) {
-    try {
-      this.form.close();
-    } catch {
-      /* ignore */
-    }
-    system.run(() => {
-      try {
-        fn();
-      } catch (err) {
-        try {
-          console.warn(`[backpack] navigation failed: ${err}`);
-        } catch {
-          /* ignore */
-        }
-      }
-    });
-  }
-
-  show() {
-    return this.form.show();
-  }
+/** Ask for a search text. Returns undefined when the modal was cancelled. */
+async function askSearch(player, title, placeholder, current) {
+  const modal = new ModalFormData().title(title).textField("Item name", placeholder, current);
+  const res = await modal.show(player);
+  if (res.canceled) return undefined;
+  return String((res.formValues ?? [])[0] ?? "")
+    .trim()
+    .slice(0, 40);
 }
 
 /** Ask for a search text and redraw the contents page with that filter. */
 async function searchBox(player) {
-  const modal = new ModalFormData()
-    .title("Search backpack")
-    .textField("Item name", "e.g. log, diamond, sword", getQuery(player));
-  const res = await modal.show(player);
-  if (res.canceled) return pageMenu(player);
-  const q = String((res.formValues ?? [])[0] ?? "")
-    .trim()
-    .slice(0, 40);
+  const q = await askSearch(player, "Search backpack", "e.g. log, diamond, sword", getQuery(player));
+  if (q === undefined) return pageMenu(player);
   setQuery(player, q);
   setPage(player, 0);
   return pageMenu(player);
@@ -725,10 +589,13 @@ async function contentsChest(player) {
       stack: n > 99 ? 99 : n,
     });
   });
-  // top tab row: one icon button per view (all items + groups), tooltip = group name
-  const views = ["all", ...cfg.groups.map((g) => g.name)];
-  const viewLabels = ["All items", ...cfg.groups.map((g) => g.name)];
-  const viewIcons = ["minecraft:chest", ...cfg.groups.map((g) => TAB_ICONS[g.preset] || "minecraft:barrel")];
+  // top tab row: one icon tab per view (all items + groups). Slot 69 is always
+  // the cog, so at most 9 view tabs are drawn; extra custom groups are still
+  // reachable from the rules list.
+  const tabCount = SLOT_COG - SIDEBAR_START;
+  const views = ["all", ...cfg.groups.map((g) => g.name)].slice(0, tabCount);
+  const viewLabels = ["All items", ...cfg.groups.map((g) => g.name)].slice(0, tabCount);
+  const viewIcons = ["minecraft:chest", ...cfg.groups.map((g) => TAB_ICONS[g.preset] || "minecraft:barrel")].slice(0, tabCount);
   views.forEach((v, i) => form.slot(SIDEBAR_START + i, {
     name: `${viewLabels[i]}${view === v ? " *" : ""}`,
     lore: ["\u00a77Click to switch view"],
@@ -736,15 +603,15 @@ async function contentsChest(player) {
   }));
   const gi = cfg.groups.findIndex((g) => g.name === view);
   if (gi >= 0) {
-    form.slot(SLOT_SETTINGS, {
-      name: `Group settings: ${view}`,
+    form.slot(SLOT_COG, {
+      name: `Rules - ${view}`,
       lore: ["\u00a77Edit which items this group collects"],
       texture: iconFor("minecraft:writable_book"),
     });
   } else {
-    form.slot(SLOT_SETTINGS, {
-      name: "Settings",
-      lore: ["\u00a77Collector, caps and groups"],
+    form.slot(SLOT_COG, {
+      name: "Rules",
+      lore: ["\u00a77Group rules and item lists"],
       texture: "textures/ui/settings_glyph_color_2x",
     });
   }
@@ -759,12 +626,15 @@ async function contentsChest(player) {
   const res = await form.show(player);
   if (res.canceled) return;
   const sel = res.selection;
-  if (sel >= SIDEBAR_START && sel <= SLOT_SETTINGS) {
-    if (sel === SLOT_SETTINGS) {
-      if (gi >= 0) return rulesPage(player, gi, 0);
-      return settingsMenu(player);
+  if (sel === SLOT_COG) {
+    if (gi >= 0) {
+      clearGroupQueries(player, gi);
+      return rulesPage(player, gi, 0);
     }
-    const v = ["all", ...cfg.groups.map((g) => g.name)][sel - SIDEBAR_START];
+    return rulesGroupsMenu(player);
+  }
+  if (sel >= SIDEBAR_START && sel < SLOT_COG) {
+    const v = views[sel - SIDEBAR_START];
     if (!v) return contentsChest(player);
     setView(player, v);
     setQuery(player, "");
@@ -924,6 +794,88 @@ function withdraw(player, key) {
   }
 }
 
+/** Largest stack size of an item type (64 for almost everything). */
+function maxStackOf(typeId) {
+  try {
+    return new ItemStack(typeId, 1).maxAmount || 64;
+  } catch {
+    return 64;
+  }
+}
+
+/** Hand `amount` of a stored key to the player: inventory first, then drop
+ *  whatever does not fit on the ground at their location. Returns the amount
+ *  that could not be handed over (so the caller can keep it in the store). */
+function giveOrDrop(player, key, amount) {
+  let left = Math.max(0, Math.floor(Number(amount) || 0));
+  if (!left) return 0;
+  const { typeId } = parseKey(key);
+  const max = maxStackOf(typeId);
+  const inv = player.getComponent("minecraft:inventory")?.container;
+  while (left > 0) {
+    const take = Math.min(left, max);
+    let rest = take;
+    try {
+      // Container.addItem returns undefined when everything fits
+      rest = inv?.addItem(buildStack(key, take))?.amount ?? 0;
+    } catch {
+      rest = take;
+    }
+    left -= take - rest;
+    if (rest > 0) {
+      try {
+        player.dimension.spawnItem(buildStack(key, rest), player.location);
+      } catch {
+        break; // could not drop it: caller keeps the rest in the store
+      }
+      left -= rest;
+    }
+  }
+  return left;
+}
+
+/** A type is collected while some group accepts it and it is not ignored. */
+function isCollected(cfg, typeId) {
+  if (cfg.ignore?.includes(typeId)) return false;
+  return !!groupOf(typeId, cfg);
+}
+
+/** Eject every stored stack whose item is no longer collected by any group
+ *  (rule removed / preset replaced) so nothing is silently destroyed. Goes to
+ *  the player's inventory and drops on the ground when the inventory is full. */
+function ejectUncollected(player) {
+  try {
+    const cfg = hydrateCfg(player, getCfg(player));
+    const counts = getCounts(player);
+    let freed = 0;
+    for (const [key, n] of Object.entries(counts)) {
+      if (!(n > 0)) continue;
+      const id = typeOfKey(key);
+      if (isCollected(cfg, id)) continue;
+      const failed = giveOrDrop(player, key, n);
+      const moved = n - failed;
+      if (moved <= 0) continue;
+      const b = bucketOf(key);
+      const shard = readShard(player, b);
+      const now = (shard[key] ?? 0) - moved;
+      if (now > 0) shard[key] = now;
+      else delete shard[key];
+      if (writeShard(player, b, shard)) freed += moved;
+    }
+    if (freed > 0) {
+      try {
+        player.sendMessage(
+          `\u00a7eEjected \u00a7f${freed}\u00a7e item${freed === 1 ? "" : "s"} that are no longer collected to your inventory or the ground`,
+        );
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Move the stack in inventory slot `index` into the backpack (click on the
  *  inventory rows of the 66 layout). */
 function storeFromInventory(player, index) {
@@ -955,48 +907,25 @@ function storeFromInventory(player, index) {
   }
 }
 
-async function groupsMenu(player) {
-  const cfg = getCfg(player);
-  const form = new ActionFormData()
-    .title("Backpack - Groups")
-    .body(
-      `Groups decide what the backpack collects.\n\n${cfg.groups
-        .map((g, i) => `- ${g.name} (${presetLabel(g.preset)}) ${ruleCount(player, g, i)}`)
-        .join("\n")}`,
-    )
-    .button("New group")
-    .button("Edit rules")
-    .button("Back");
-  const res = await form.show(player);
-  if (res.canceled || res.selection === 2) return settingsMenu(player);
-  if (res.selection === 1) return rulesGroupsMenu(player);
-  const modal = new ModalFormData()
-    .title("New group")
-    .textField("Group name", "e.g. Building")
-    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
-  const res2 = await modal.show(player);
-  if (!res2.canceled) {
-    const values = res2.formValues ?? [];
-    const name = String(values[0] ?? "").trim();
-    const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
-    if (name && !cfg.groups.some((g) => g.name === name)) {
-      cfg.groups.push({ name, preset });
-      saveCfg(player, cfg);
-      player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
-    } else if (!name) {
-      player.sendMessage("\u00a7eGroup name is required");
-    } else {
-      player.sendMessage(`\u00a7eA group named "${name}" already exists`);
-    }
-  }
-  return settingsMenu(player);
-}
+// ---------------------------------------------------------------------------
+// Rules screens: native chest-form grids (same 76 layout as the backpack)
+//
+// Rules grid: slots 0..59 = one icon per item the group collects, tabs 60..69
+// = Back / Add / Search / Change preset, controls 70..74 = prev, Search,
+// Restore (N), page, next. Tapping an item removes it from the group; Add
+// opens the catalogue picker (slots 0..59, 60 per page, Search + Clear, Back
+// tab). A removed preset item records an exclusion (restorable) and stored
+// stacks of an item no group collects any more are ejected to the player.
+// ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// Rules screen: what a group collects, 27 slots per page, 10 pages max
-// (270 items). A row can be tapped to remove it; "+ Add item" adds from the
-// hand, from a preset, or by browsing the catalogue.
-// ---------------------------------------------------------------------------
+const TAB_BACK = 60;
+const TAB_ADD = 61;
+const TAB_SEARCH = 62;
+const TAB_PRESET = 63;
+const RULES_SLOT_SEARCH = 71;
+const RULES_SLOT_RESTORE = 72;
+const PICKER_SLOT_SEARCH = 71;
+const PICKER_SLOT_CLEAR = 72;
 
 function ruleCount(player, group, index) {
   if (group.preset === "all") return "everything";
@@ -1019,11 +948,6 @@ const PRESET_CHOICES = [
   ["all", "All items"],
 ];
 
-function letterOf(id) {
-  const c = prettyId(id).charAt(0).toUpperCase();
-  return c >= "A" && c <= "Z" ? c : "#";
-}
-
 /** Show a list of { label, run } rows and dispatch the click. */
 async function showRows(player, form, rows) {
   for (const r of rows) form.button(r.label);
@@ -1032,32 +956,74 @@ async function showRows(player, form, rows) {
   return rows[res.selection]?.run?.();
 }
 
+// Search text for the rules grid and the catalogue picker, per player + group.
+const RULE_QUERIES = new Map();
+const PICK_QUERIES = new Map();
+const queryKey = (player, gi) => `${player.id}|${gi}`;
+function getRuleQuery(player, gi) {
+  return RULE_QUERIES.get(queryKey(player, gi)) ?? "";
+}
+function setRuleQuery(player, gi, q) {
+  if (q) RULE_QUERIES.set(queryKey(player, gi), q);
+  else RULE_QUERIES.delete(queryKey(player, gi));
+}
+function getPickQuery(player, gi) {
+  return PICK_QUERIES.get(queryKey(player, gi)) ?? "";
+}
+function setPickQuery(player, gi, q) {
+  if (q) PICK_QUERIES.set(queryKey(player, gi), q);
+  else PICK_QUERIES.delete(queryKey(player, gi));
+}
+function clearGroupQueries(player, gi) {
+  setRuleQuery(player, gi, "");
+  setPickQuery(player, gi, "");
+}
+
 async function rulesGroupsMenu(player) {
   const cfg = getCfg(player);
   const form = new ActionFormData()
     .title("Rules")
     .body(
-      "Rules decide what the backpack and the Storage Box collect.\n\nEach group is a list of 27 slots x 10 pages = 270 items. Tap a group to see and edit its list.\n\u00a77A preset group costs no storage; only your own add/remove edits are saved.",
+      "Rules decide what the backpack collects.\n\nEach group is a list of 60 slots x 5 pages = 270 items. Tap a group to see and edit its list.\n\u00a77A preset group costs no storage; only your own add/remove edits are saved.",
     );
   const rows = cfg.groups.map((g, i) => ({
     label: `${g.name}  \u00a77(${ruleCount(player, g, i)})`,
-    run: () => rulesPage(player, i, 0),
+    run: () => {
+      clearGroupQueries(player, i);
+      return rulesPage(player, i, 0);
+    },
   }));
-  rows.push({ label: "Back", run: () => groupMenu(player) });
+  rows.push({ label: "New group", run: () => newGroupModal(player) });
+  rows.push({ label: "Back", run: () => contentsChest(player) });
   return showRows(player, form, rows);
 }
 
-async function rulesPage(player, gi, page) {
-  try {
-    return await rulesGrid(player, gi, page);
-  } catch (err) {
-    try {
-      console.warn(`[backpack] grid rules failed, using list: ${err}`);
-    } catch {
-      /* ignore */
+async function newGroupModal(player) {
+  const cfg = getCfg(player);
+  const modal = new ModalFormData()
+    .title("New group")
+    .textField("Group name", "e.g. Building")
+    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Wood", "Gems", "Ores", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+  const res = await modal.show(player);
+  if (!res.canceled) {
+    const values = res.formValues ?? [];
+    const name = String(values[0] ?? "").trim();
+    const preset = ["custom", "all", "wood", "gems", "ores", "food", "misc", "build", "tools", "blocks"][Number(values[1]) ?? 0] ?? "custom";
+    if (name && !cfg.groups.some((g) => g.name === name)) {
+      cfg.groups.push({ name, preset });
+      saveCfg(player, cfg);
+      player.sendMessage(`\u00a7aGroup "${name}" added (${presetLabel(preset)})`);
+    } else if (!name) {
+      player.sendMessage("\u00a7eGroup name is required");
+    } else {
+      player.sendMessage(`\u00a7eA group named "${name}" already exists`);
     }
-    return rulesPageList(player, gi, page);
   }
+  return rulesGroupsMenu(player);
+}
+
+async function rulesPage(player, gi, page) {
+  return rulesGrid(player, gi, page);
 }
 
 async function rulesGrid(player, gi, pageArg) {
@@ -1065,185 +1031,150 @@ async function rulesGrid(player, gi, pageArg) {
   const group = cfg.groups[gi];
   if (!group) return rulesGroupsMenu(player);
   if (group.preset === "all") return rulesAllPage(player, gi);
-  const grid = new SlotGrid(player, new ObservableString(`Rules - ${group.name}`));
-  let page = pageArg;
-  const draw = () => {
-    const g = getCfg(player).groups[gi] ?? group;
-    const rules = rulesOf(player, gi);
-    const members = prettySort(effectiveGroup(g, rules).items);
-    const pages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(members.length / PER_PAGE)));
-    page = Math.min(Math.max(0, page), pages - 1);
-    const slice = members.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
-    const added = new Set(rules.a);
-    grid.formTitle.setData(`Rules - ${g.name} (${page + 1}/${pages})`);
-    grid.title.setData(`${members.length} / ${MAX_RULES} slots used  |  page ${page + 1}/${pages}`);
-    grid.sub.setData(`\u00a77Base rule: ${presetLabel(g.preset)}  |  tap a slot to remove it`);
-    grid.setSlots(
-      slice.map((id) => ({
-        tooltip: `${prettyId(id)}${added.has(id) ? " (added)" : ""} - tap to remove`,
-        src: iconFor(id),
-        onClick: () => {
-          removeMember(player, gi, id);
-          draw();
-        },
-      })),
-    );
-    grid.setRow(grid.topCells, [
-      { label: "+ Add item", onClick: () => grid.then(() => addRuleMenu(player, gi)) },
-      {
-        label: rules.r.length ? `Restore removed (${rules.r.length})` : "",
-        visible: rules.r.length > 0,
-        onClick: () => {
-          restoreRemoved(player, gi, page);
-          draw();
-        },
-      },
-      {
-        label: "Change preset",
-        tooltip: "Replace the list with a preset",
-        onClick: () => grid.then(() => presetPicker(player, gi)),
-      },
-    ]);
-    grid.setRow(grid.navCells, [
-      {
-        label: page > 0 ? "<< Prev" : "",
-        visible: page > 0,
-        onClick: () => {
-          page -= 1;
-          draw();
-        },
-      },
-      {
-        label: `Page ${page + 1}/${pages}`,
-        visible: pages > 1,
-        onClick: () => grid.then(() => rulesPagePicker(player, gi, page, pages)),
-      },
-      {
-        label: page < pages - 1 ? "Next >>" : "",
-        visible: page < pages - 1,
-        onClick: () => {
-          page += 1;
-          draw();
-        },
-      },
-    ]);
-    grid.setRow(grid.footCells, [{ label: "Back to rules", onClick: () => grid.then(() => rulesGroupsMenu(player)) }]);
-  };
-  draw();
-  return grid.show();
-}
-
-async function rulesPagePicker(player, gi, page, pages) {
-  const cfg = getCfg(player);
-  const group = cfg.groups[gi];
   const rules = rulesOf(player, gi);
-  const members = effectiveGroup(group, rules).items;
-  const form = new ActionFormData().title(`Rules - ${group.name} pages`);
-  const picks = [];
-  for (let i = 0; i < pages; i++) {
-    const from = i * PER_PAGE + 1;
-    const to = Math.min(members.length, (i + 1) * PER_PAGE);
-    picks.push({ label: `Page ${i + 1}  \u00a77(slots ${from}-${to})`, run: () => rulesPage(player, gi, i) });
+  const q = getRuleQuery(player, gi);
+  const members = prettySort(effectiveGroup(group, rules).items).filter((id) => matchesQuery(id, q));
+  const capped = members.slice(0, MAX_RULES);
+  const pages = Math.max(1, Math.ceil(capped.length / CHEST_PAGE));
+  const page = Math.min(Math.max(0, Math.floor(Number(pageArg) || 0)), pages - 1);
+  const slice = capped.slice(page * CHEST_PAGE, (page + 1) * CHEST_PAGE);
+  const added = new Set(rules.a);
+
+  const form = new ChestForm(
+    CHEST_SLOTS,
+    `Rules - ${group.name}${q ? ` - "${q}"` : ""} (${page + 1}/${pages}) - tap = remove`,
+  );
+  slice.forEach((id, i) => {
+    form.slot(i, {
+      name: `${prettyId(id)}${added.has(id) ? " (added)" : ""}`,
+      lore: ["\u00a77Tap to remove. Use Add to pick items."],
+      texture: iconFor(id),
+    });
+  });
+  form.slot(TAB_BACK, { name: "Back", lore: ["\u00a77Back to backpack"], texture: ICON_BACK });
+  form.slot(TAB_ADD, { name: "Add item", lore: ["\u00a77Pick items from the catalogue"], texture: iconFor("minecraft:emerald") });
+  form.slot(TAB_SEARCH, { name: q ? "Search*" : "Search", lore: ["\u00a77Filter by name or id"], texture: ICON_SEARCH });
+  form.slot(TAB_PRESET, { name: "Change preset", lore: ["\u00a77Replace the list with a preset"], texture: iconFor("minecraft:writable_book") });
+  form.button(SLOT_PREV, page > 0 ? "<<" : " ");
+  form.button(RULES_SLOT_SEARCH, q ? "Search*" : "Search");
+  form.button(RULES_SLOT_RESTORE, rules.r.length ? `Restore (${rules.r.length})` : " ");
+  form.button(SLOT_PAGE, `${page + 1}/${pages}`);
+  form.button(SLOT_NEXT, page < pages - 1 ? ">>" : " ");
+  form.inventory(player, { icon: iconFor, name: (id) => labelOfKey(id) });
+
+  const res = await form.show(player);
+  if (res.canceled) return;
+  const sel = res.selection;
+  if (sel === TAB_BACK) {
+    setRuleQuery(player, gi, "");
+    setPickQuery(player, gi, "");
+    return contentsChest(player);
   }
-  picks.push({ label: "Back", run: () => rulesPage(player, gi, page) });
-  return showRows(player, form, picks);
+  if (sel === TAB_ADD) {
+    setPickQuery(player, gi, "");
+    return rulesPicker(player, gi, 0, page);
+  }
+  if (sel === TAB_PRESET) return presetPicker(player, gi);
+  if (sel === TAB_SEARCH || sel === RULES_SLOT_SEARCH) {
+    const next = await askSearch(player, `Search rules - ${group.name}`, "e.g. log, diamond", q);
+    if (next !== undefined) setRuleQuery(player, gi, next);
+    return rulesPage(player, gi, next === undefined ? page : 0);
+  }
+  if (sel === SLOT_PREV && page > 0) return rulesPage(player, gi, page - 1);
+  if (sel === SLOT_NEXT && page < pages - 1) return rulesPage(player, gi, page + 1);
+  if (sel === RULES_SLOT_RESTORE && rules.r.length) return restoreRemoved(player, gi, page);
+  if (sel >= 0 && sel < slice.length) {
+    removeMember(player, gi, slice[sel]);
+    return rulesPage(player, gi, page);
+  }
+  return rulesPage(player, gi, page);
 }
 
-async function rulesPageList(player, gi, page) {
+async function rulesPicker(player, gi, pageArg, gridPage = 0) {
   const cfg = getCfg(player);
   const group = cfg.groups[gi];
   if (!group) return rulesGroupsMenu(player);
-  if (group.preset === "all") return rulesAllPage(player, gi);
   const rules = rulesOf(player, gi);
-  const members = prettySort(effectiveGroup(group, rules).items);
-  const pages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(members.length / PER_PAGE)));
-  const p = Math.min(Math.max(0, page), pages - 1);
-  const slice = members.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
-  const added = new Set(rules.a);
-  const body =
-    `${members.length} / ${MAX_RULES} slots used  |  page ${p + 1}/${pages}` +
-    `\n\u00a77Base rule: ${presetLabel(group.preset)}` +
-    `\n\u00a77Tap a slot to remove it from this group.`;
-  const form = new ActionFormData().title(`Rules - ${group.name} (${p + 1}/${pages})`).body(body);
-  const rows = [{ label: "+ Add item", run: () => addRuleMenu(player, gi) }];
-  for (const id of slice) {
-    rows.push({
-      label: prettyId(id) + (added.has(id) ? "  \u00a77(added)" : ""),
-      run: () => {
-        removeMember(player, gi, id);
-        return rulesPageList(player, gi, p);
-      },
+  const q = getPickQuery(player, gi);
+  const rows = prettySort(CATALOG.filter((id) => !isRuleMember(group, rules, id))).filter((id) =>
+    matchesQuery(id, q),
+  );
+  const pages = Math.max(1, Math.ceil(rows.length / CHEST_PAGE));
+  const page = Math.min(Math.max(0, Math.floor(Number(pageArg) || 0)), pages - 1);
+  const slice = rows.slice(page * CHEST_PAGE, (page + 1) * CHEST_PAGE);
+  const full = group.preset !== "all" && effectiveGroup(group, rules).items.length >= MAX_RULES;
+
+  const form = new ChestForm(
+    CHEST_SLOTS,
+    `Add to ${group.name}${q ? ` - "${q}"` : ""} (${page + 1}/${pages}) - tap = add`,
+  );
+  slice.forEach((id, i) => {
+    const blocked = full || id === IDS.backpack;
+    form.slot(i, {
+      name: prettyId(id),
+      lore: [
+        blocked
+          ? full
+            ? `\u00a7c${group.name} is full (${MAX_RULES} slots)`
+            : "\u00a7cThe backpack itself cannot be a rule"
+          : "\u00a77Tap to add to this group",
+      ],
+      texture: iconFor(id),
     });
+  });
+  form.slot(TAB_BACK, { name: "Back", lore: ["\u00a77Back to the rules grid"], texture: ICON_BACK });
+  form.slot(TAB_SEARCH, { name: q ? "Search*" : "Search", lore: ["\u00a77Filter by name or id"], texture: ICON_SEARCH });
+  form.button(SLOT_PREV, page > 0 ? "<<" : " ");
+  form.button(PICKER_SLOT_SEARCH, q ? "Search*" : "Search");
+  form.button(PICKER_SLOT_CLEAR, q ? "Clear" : " ");
+  form.button(SLOT_PAGE, `${page + 1}/${pages}`);
+  form.button(SLOT_NEXT, page < pages - 1 ? ">>" : " ");
+  form.inventory(player, { icon: iconFor, name: (id) => labelOfKey(id) });
+
+  const res = await form.show(player);
+  if (res.canceled) return;
+  const sel = res.selection;
+  if (sel === TAB_BACK) {
+    setPickQuery(player, gi, "");
+    return rulesPage(player, gi, gridPage);
   }
-  if (rules.r.length) {
-    rows.push({
-      label: `Restore removed (${rules.r.length})`,
-      run: () => restoreRemoved(player, gi, p),
-    });
+  if (sel === TAB_SEARCH || sel === PICKER_SLOT_SEARCH) {
+    const next = await askSearch(player, `Search items - add to ${group.name}`, "e.g. poppy, barrel", q);
+    if (next !== undefined) setPickQuery(player, gi, next);
+    return rulesPicker(player, gi, next === undefined ? page : 0, gridPage);
   }
-  if (p > 0) rows.push({ label: "<< Previous page", run: () => rulesPageList(player, gi, p - 1) });
-  if (pages > 1) {
-    rows.push({
-      label: `Jump to page...`,
-      run: () => {
-        const jump = new ActionFormData().title(`Rules - ${group.name} pages`);
-        const picks = [];
-        for (let i = 0; i < pages; i++) {
-          const from = i * PER_PAGE + 1;
-          const to = Math.min(members.length, (i + 1) * PER_PAGE);
-          picks.push({ label: `Page ${i + 1}  \u00a77(slots ${from}-${to})`, run: () => rulesPageList(player, gi, i) });
-        }
-        picks.push({ label: "Back", run: () => rulesPageList(player, gi, p) });
-        return showRows(player, jump, picks);
-      },
-    });
+  if (sel === PICKER_SLOT_CLEAR && q) {
+    setPickQuery(player, gi, "");
+    return rulesPicker(player, gi, 0, gridPage);
   }
-  if (p < pages - 1) rows.push({ label: "Next page >>", run: () => rulesPageList(player, gi, p + 1) });
-  rows.push({ label: "Back", run: () => rulesGroupsMenu(player) });
-  return showRows(player, form, rows);
+  if (sel === SLOT_PREV && page > 0) return rulesPicker(player, gi, page - 1, gridPage);
+  if (sel === SLOT_NEXT && page < pages - 1) return rulesPicker(player, gi, page + 1, gridPage);
+  if (sel >= 0 && sel < slice.length) {
+    const id = slice[sel];
+    if (id === IDS.backpack) player.sendMessage("\u00a7eThe backpack itself cannot be a rule");
+    else addMember(player, gi, id);
+    return rulesPicker(player, gi, page, gridPage);
+  }
+  return rulesPicker(player, gi, page, gridPage);
 }
 
 async function rulesAllPage(player, gi) {
   const cfg = getCfg(player);
   const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
   const form = new ActionFormData()
     .title(`Rules - ${group.name}`)
     .body("This group collects \u00a7fevery item\u00a7r, so it has no fixed list.\n\u00a77Pick a base rule to give it a list you can edit.");
   return showRows(player, form, [
     { label: "Change base rule", run: () => presetPicker(player, gi) },
-    { label: "Back", run: () => rulesGroupsMenu(player) },
-  ]);
-}
-
-async function addRuleMenu(player, gi) {
-  const cfg = getCfg(player);
-  const group = cfg.groups[gi];
-  if (!group) return rulesGroupsMenu(player);
-  const form = new ActionFormData()
-    .title(`Add to ${group.name}`)
-    .body(`${ruleCount(player, group, gi)} in this group.`);
-  return showRows(player, form, [
-    {
-      label: "Add held item",
-      run: () => {
-        const held = heldItem(player);
-        if (!held) {
-          player.sendMessage("\u00a7eHold the item you want to add first");
-          return addRuleMenu(player, gi);
-        }
-        addMember(player, gi, held.typeId);
-        return rulesPage(player, gi, 0);
-      },
-    },
-    { label: "Fill from preset", run: () => presetPicker(player, gi) },
-    { label: "Browse all items", run: () => browseLetters(player, gi) },
-    { label: "Back", run: () => rulesPage(player, gi, 0) },
+    { label: "Back", run: () => contentsChest(player) },
   ]);
 }
 
 async function presetPicker(player, gi) {
   const cfg = getCfg(player);
   const group = cfg.groups[gi];
+  if (!group) return rulesGroupsMenu(player);
   const form = new ActionFormData()
     .title(`Base rule - ${group.name}`)
     .body("Filling from a preset replaces this group's list with every catalogue item the preset matches. Your own add/remove edits are cleared.");
@@ -1256,7 +1187,7 @@ async function presetPicker(player, gi) {
       return confirmPresetReplace(player, gi, preset, label, rules);
     },
   }));
-  rows.push({ label: "Back", run: () => addRuleMenu(player, gi) });
+  rows.push({ label: "Back", run: () => rulesPage(player, gi, 0) });
   return showRows(player, form, rows);
 }
 
@@ -1268,6 +1199,8 @@ function applyPreset(player, gi, preset, label) {
   saveCfg(player, cfg);
   saveRules(player, gi, { a: [], r: [] });
   player.sendMessage(`\u00a7a${group.name} now collects \u00a7f${label}\u00a7a (${count})`);
+  clearGroupQueries(player, gi);
+  ejectUncollected(player);
   return rulesPage(player, gi, 0);
 }
 
@@ -1303,119 +1236,6 @@ function restoreRemoved(player, gi, page) {
     /* ignore */
   }
   return rulesPage(player, gi, page);
-}
-
-async function browseLetters(player, gi) {
-  const cfg = getCfg(player);
-  const group = cfg.groups[gi];
-  if (!group) return rulesGroupsMenu(player);
-  const rules = rulesOf(player, gi);
-  const groups = new Map();
-  for (const id of CATALOG) {
-    if (isRuleMember(group, rules, id)) continue;
-    const L = letterOf(id);
-    if (!groups.has(L)) groups.set(L, 0);
-    groups.set(L, groups.get(L) + 1);
-  }
-  const form = new ActionFormData()
-    .title(`Add to ${group.name} - browse`)
-    .body(`${ruleCount(player, group, gi)} in this group. Pick a letter.`);
-  const rows = [...groups.keys()].sort().map((L) => ({
-    label: `${L}  \u00a77(${groups.get(L)})`,
-    run: () => browseList(player, gi, L, 0),
-  }));
-  rows.push({ label: "Back", run: () => addRuleMenu(player, gi) });
-  return showRows(player, form, rows);
-}
-
-async function browseList(player, gi, letter, page) {
-  const cfg = getCfg(player);
-  const group = cfg.groups[gi];
-  if (!group) return rulesGroupsMenu(player);
-  const grid = new SlotGrid(player, new ObservableString(`Add to ${group.name} - ${letter}`));
-  let p = page;
-  const draw = () => {
-    const rules = rulesOf(player, gi);
-    const rowsAll = prettySort(CATALOG.filter((id) => letterOf(id) === letter && !isRuleMember(group, rules, id)));
-    const pages = Math.max(1, Math.ceil(rowsAll.length / PER_PAGE));
-    p = Math.min(Math.max(0, p), pages - 1);
-    grid.formTitle.setData(`Add to ${group.name} - ${letter} (${p + 1}/${pages})`);
-    const slice = rowsAll.slice(p * PER_PAGE, (p + 1) * PER_PAGE);
-    const full = group.preset !== "all" && effectiveGroup(group, rules).items.length >= MAX_RULES;
-    grid.title.setData(
-      full
-        ? `\u00a7c${group.name} is full (${MAX_RULES} slots) - remove something first`
-        : `${ruleCount(player, group, gi)}  |  page ${p + 1}/${pages}  |  tap a slot to add it`,
-    );
-    grid.sub.setData(`\u00a77Adding to ${group.name} (letter ${letter})`);
-    grid.setSlots(
-      slice.map((id) => ({
-        tooltip: `+ ${prettyId(id)}`,
-        src: iconFor(id),
-        onClick: () => {
-          if (full) return;
-          addMember(player, gi, id);
-          draw();
-        },
-      })),
-    );
-    grid.setRow(grid.navCells, [
-      {
-        label: p > 0 ? "<< Prev" : "",
-        visible: p > 0,
-        onClick: () => {
-          p -= 1;
-          draw();
-        },
-      },
-      { label: "", visible: false },
-      {
-        label: p < pages - 1 ? "Next >>" : "",
-        visible: p < pages - 1,
-        onClick: () => {
-          p += 1;
-          draw();
-        },
-      },
-    ]);
-    grid.setRow(grid.footCells, [{ label: "Back to letters", onClick: () => grid.then(() => browseLetters(player, gi)) }]);
-  };
-  draw();
-  return grid.show();
-}
-
-/** Diagnostic: which pack id resolves vanilla item icons on this client. */
-async function showUiTest(player) {
-  const form = new CustomForm(player, "UI test - icons");
-  form.label("Which buttons show an item icon? Each row uses a different imagePackId.");
-  const packs = ["vanilla", "minecraft", "resource_pack", ICON_PACK, "AAA Utils RP"];
-  const rows = [];
-  for (let i = 0; i < packs.length; i += 3) rows.push(packs.slice(i, i + 3));
-  for (const row of rows) {
-    form.multiButtonRow(
-      row.map((pack) => ({
-        label: " ",
-        onClick: () => {
-          try {
-            player.sendMessage(`\u00a7aUI test: \u00a7f${pack}\u00a7a works`);
-          } catch {
-            /* ignore */
-          }
-        },
-        options: {
-          tooltip: `pack: ${pack}`,
-          imageDetails: { imagePackId: pack, imageSrc: "textures/items/diamond_sword" },
-        },
-      })),
-    );
-  }
-  // our own RP path (custom textures need the .png suffix)
-  form.button(" ", () => {}, {
-    tooltip: "our RP (textures/ui/bp_unknown_item.png)",
-    imageDetails: { imagePackId: ICON_PACK, imageSrc: FALLBACK_ICON },
-  });
-  form.closeButton();
-  return form.show();
 }
 
 function addMember(player, gi, id) {
@@ -1469,6 +1289,9 @@ function removeMember(player, gi, id) {
     }
     if (saveRules(player, gi, rules)) {
       player.sendMessage(`\u00a7bRemoved \u00a7f${prettyId(id)}\u00a7b from \u00a7f${group.name}`);
+      // deleting a rule must never destroy stored stacks: anything no group
+      // collects any more goes back to the player (inventory, then the ground)
+      ejectUncollected(player);
       return true;
     }
   } catch {
@@ -1477,75 +1300,38 @@ function removeMember(player, gi, id) {
   return false;
 }
 
-async function settingsMenu(player) {
-  const cfg = getCfg(player);
-  const form = new ActionFormData()
-    .title("Backpack - Settings")
-    .body(summary(player, cfg))
-    .button(`Collector: ${cfg.collector ? "ON" : "OFF"}`)
-    .button(`Delete unmatched: ${cfg.deleteUnmatched ? "ON" : "OFF"}`)
-    .button("Ignore held item")
-    .button("Max for held item")
-    .button(`Groups (${cfg.groups.length})`)
-    .button("Back");
-  const res = await form.show(player);
-  if (res.canceled || res.selection === 5) return pageMenu(player);
-  if (res.selection === 0) cfg.collector = !cfg.collector;
-  if (res.selection === 1) cfg.deleteUnmatched = !cfg.deleteUnmatched;
-  if (res.selection === 2) {
-    const held = heldItem(player);
-    if (!held) {
-      player.sendMessage("\u00a7eHold the item you want to ignore first");
-      return settingsMenu(player);
-    }
-    if (held.typeId === IDS.backpack) {
-      player.sendMessage("\u00a7eThe backpack itself cannot be ignored");
-      return settingsMenu(player);
-    }
-    if (!cfg.ignore.includes(held.typeId)) {
-      cfg.ignore.push(held.typeId);
-      saveCfg(player, cfg);
-      player.sendMessage(`\u00a7bIgnoring \u00a7f${prettyId(held.typeId)}\u00a7b (it stays in your inventory)`);
-    } else {
-      player.sendMessage(`\u00a7e${prettyId(held.typeId)} is already ignored`);
-    }
-    return settingsMenu(player);
+/** Diagnostic: which pack id resolves vanilla item icons on this client. */
+async function showUiTest(player) {
+  const form = new CustomForm(player, "UI test - icons");
+  form.label("Which buttons show an item icon? Each row uses a different imagePackId.");
+  const packs = ["vanilla", "minecraft", "resource_pack", ICON_PACK, "AAA Utils RP"];
+  const rows = [];
+  for (let i = 0; i < packs.length; i += 3) rows.push(packs.slice(i, i + 3));
+  for (const row of rows) {
+    form.multiButtonRow(
+      row.map((pack) => ({
+        label: " ",
+        onClick: () => {
+          try {
+            player.sendMessage(`\u00a7aUI test: \u00a7f${pack}\u00a7a works`);
+          } catch {
+            /* ignore */
+          }
+        },
+        options: {
+          tooltip: `pack: ${pack}`,
+          imageDetails: { imagePackId: pack, imageSrc: "textures/items/diamond_sword" },
+        },
+      })),
+    );
   }
-  if (res.selection === 3) {
-    const held = heldItem(player);
-    if (!held) {
-      player.sendMessage("\u00a7eHold the item you want to cap first");
-      return settingsMenu(player);
-    }
-    if (held.typeId === IDS.backpack) {
-      player.sendMessage("\u00a7eThe backpack itself cannot be capped");
-      return settingsMenu(player);
-    }
-    const modal = new ModalFormData()
-      .title(`Max: ${prettyId(held.typeId)}`)
-      .textField("Max kept in the backpack (blank = no limit)", "e.g. 256", String(cfg.max?.[held.typeId] ?? ""));
-    const mres = await modal.show(player);
-    if (!mres.canceled) {
-      const raw = String((mres.formValues ?? [""])[0] ?? "").trim();
-      cfg.max = cfg.max ?? {};
-      if (raw === "") {
-        delete cfg.max[held.typeId];
-        saveCfg(player, cfg);
-        player.sendMessage(`\u00a7bNo cap for \u00a7f${prettyId(held.typeId)}`);
-      } else if (/^\d+$/.test(raw) && Number(raw) > 0) {
-        cfg.max[held.typeId] = Number(raw);
-        saveCfg(player, cfg);
-        player.sendMessage(`\u00a7bKeeping at most \u00a7f${cfg.max[held.typeId]}\u00a7b ${prettyId(held.typeId)}`);
-      } else {
-        // a 0 or garbage cap would silently delete every pickup of that item
-        player.sendMessage("\u00a7cEnter a whole number of 1 or more, or leave blank for no limit");
-      }
-    }
-    return settingsMenu(player);
-  }
-  if (res.selection === 4) return groupsMenu(player);
-  saveCfg(player, cfg);
-  return settingsMenu(player);
+  // our own RP path (custom textures need the .png suffix)
+  form.button(" ", () => {}, {
+    tooltip: "our RP (textures/ui/bp_unknown_item.png)",
+    imageDetails: { imagePackId: ICON_PACK, imageSrc: FALLBACK_ICON },
+  });
+  form.closeButton();
+  return form.show();
 }
 
 async function groupMenu(player) {
@@ -1578,7 +1364,6 @@ async function groupMenu(player) {
   );
   cards.push(
     card("Rules", () => rulesGroupsMenu(player)),
-    card("Settings", () => settingsMenu(player)),
     card("Close", () => {}),
   );
   for (let i = 0; i < cards.length; i += 3) form.multiButtonRow(cards.slice(i, i + 3));
@@ -1635,7 +1420,7 @@ function onPickup(event) {
     const store = decision.store;
     const destroy = decision.destroy;
     // over the cap: pass the whole pickup to the player's inventory instead of
-    // destroying it (nothing is deleted unless deleteUnmatched says so)
+    // destroying it (auto-delete is always off, nothing is ever destroyed)
     if (destroy > 0 && groupOf(typeId, hydrateCfg(player, cfg))) {
       try {
         player.sendMessage(
