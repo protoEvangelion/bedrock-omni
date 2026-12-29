@@ -428,6 +428,9 @@ function handleEvent(body) {
         ent = new MockItemEntity(body.typeId || "minecraft:diamond", Number(body.amount) || 1);
         ent.bounds = { width: 0.3, height: 0.3 };
         state.entities.push(ent);
+      } else if (body.typeId) {
+        // re-skin the existing drop so the scenario can pick a different item
+        ent.stack = new ItemStack(body.typeId, Number(body.amount) || ent.stack?.amount || 1);
       }
       const ev = { entity: player, item: ent, cancel: false };
       emit("before:entityItemPickup", ev);

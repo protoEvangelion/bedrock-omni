@@ -23,8 +23,9 @@
   world_*_packs.json, sets texturepack-required). Consoles (Xbox/PS/Switch) cannot join a dedicated
   server at all - only Realms or a world hosted by a player.
 - UI/UX/visual changes MUST be verified in the preview harness before shipping (design: docs/preview-harness-plan.md):
-  - Component tests: `node tests/preview/run-preview.mjs` (real box.js/backpack.js UI flows via the bridge)
-    and `node tests/preview/run-world.mjs` (phase 2: 3D world description, raycasts, 3D-driven events).
+  - Component tests: `node tests/preview/run-preview.mjs` (real box.js/backpack.js UI flows via the bridge),
+    `node tests/preview/run-world.mjs` (phase 2: 3D world description, raycasts, 3D-driven events) and
+    `node tests/preview/run-backpack.mjs` (backpack end-to-end: menus, withdrawal, rules, config migration).
   - Browser preview: `node tests/preview/server.mjs` -> http://127.0.0.1:8790/ (real addon scripts on a mock
     Bedrock runtime; click forms, fire world events, read the state snapshot; the 3D panel renders the mock
     world with three.js and lets you raycast/punch/interact; drive with Chrome/preview tools or CDP).
