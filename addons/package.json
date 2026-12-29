@@ -9,6 +9,8 @@
     "art": "node tools/gen-art.mjs",
     "validate": "node tools/validate.mjs",
     "test": "node tests/run.mjs",
+    "preview": "node tests/preview/server.mjs",
+    "preview:test": "node tests/preview/run-preview.mjs && node tests/preview/run-world.mjs",
     "bench": "node tests/bench.mjs",
     "build": "node tools/build.mjs",
     "apply": "node tools/apply.mjs",

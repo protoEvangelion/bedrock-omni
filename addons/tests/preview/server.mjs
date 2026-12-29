@@ -13,6 +13,7 @@ const harness = await import("./harness.mjs");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rpDir = path.resolve(here, "../../utils/rp");
+const publicDir = path.join(here, "public");
 const port = Number(process.env.PREVIEW_PORT || 8790);
 
 function send(res, code, body, type = "application/json") {
@@ -38,7 +39,15 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
-      return send(res, 200, fs.readFileSync(path.join(here, "public/index.html")), "text/html; charset=utf-8");
+      return send(res, 200, fs.readFileSync(path.join(publicDir, "index.html")), "text/html; charset=utf-8");
+    }
+    // browser-side assets (world.js, vendored three.js)
+    if (req.method === "GET" && (url.pathname === "/world.js" || url.pathname.startsWith("/vendor/"))) {
+      const rel = url.pathname === "/world.js" ? "world.js" : url.pathname.slice(1);
+      const file = path.resolve(publicDir, rel);
+      if (!file.startsWith(publicDir) || !fs.existsSync(file)) return send(res, 404, "not found", "text/plain");
+      const type = file.endsWith(".js") ? "text/javascript; charset=utf-8" : "application/octet-stream";
+      return send(res, 200, fs.readFileSync(file), type);
     }
     if (req.method === "GET" && url.pathname.startsWith("/rp/")) {
       const rel = decodeURIComponent(url.pathname.slice(4));
@@ -50,6 +59,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && url.pathname === "/api/state") {
       return send(res, 200, JSON.stringify(harness.previewState()));
+    }
+    if (req.method === "GET" && url.pathname === "/api/world") {
+      return send(res, 200, JSON.stringify(harness.previewWorld()));
     }
     if (req.method === "POST" && url.pathname === "/api/action") {
       const body = await readBody(req);
