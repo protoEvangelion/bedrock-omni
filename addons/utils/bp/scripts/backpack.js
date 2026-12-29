@@ -69,7 +69,7 @@ const SLOT_PAGE = 73;
 const SLOT_NEXT = 74;
 // resource pack that owns the fallback icon (textures/ui/bp_unknown_item.png)
 const ICON_PACK = "3f678caa-a8ac-406d-a665-ff99fa6aa528";
-const ICON_BACK = "textures/blocks/chest_side";
+const ICON_BACK = "textures/ui/bp_back";
 const ICON_SEARCH = iconFor("minecraft:spyglass");
 
 
@@ -612,7 +612,7 @@ async function contentsChest(player) {
     form.slot(SLOT_COG, {
       name: "Rules",
       lore: ["\u00a77Group rules and item lists"],
-      texture: "textures/ui/settings_glyph_color_2x",
+      texture: "textures/ui/bp_cog",
     });
   }
   // control row: 5 text buttons drawn as real buttons by the 76 layout
