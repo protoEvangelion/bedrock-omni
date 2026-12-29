@@ -16,7 +16,7 @@ const { initBox } = await import("../../utils/bp/scripts/box.js");
 const { initBackpack } = await import("../../utils/bp/scripts/backpack.js");
 const boxdata = await import("../../utils/bp/scripts/boxdata.js");
 
-const { state, emit, fireScriptEvent, MockPlayer, MockEntity, ItemStack, EquipmentSlot, resetWorld, rotToDir } =
+const { state, emit, fireScriptEvent, MockPlayer, MockEntity, ItemStack, EquipmentSlot, resetWorld, rotToDir, EnchantmentTypes } =
   server;
 
 initBox();
@@ -134,10 +134,28 @@ function fallbackColor(id) {
 
 // ---------------------------------------------------------------- world
 
+/** Give a mock ItemStack the metadata a drop event can carry. */
+function applyItemMeta(stack, meta) {
+  if (!stack || !meta) return stack;
+  if (meta.name) stack.nameTag = String(meta.name);
+  if (Array.isArray(meta.lore) && meta.lore.length) stack.setLore(meta.lore);
+  if (Number(meta.damage) > 0) {
+    const dur = stack.getComponent("minecraft:durability");
+    if (dur) dur.damage = Math.min(Number(meta.damage), Math.max(1, dur.maxDurability - 1));
+  }
+  if (meta.enchants && typeof meta.enchants === "object") {
+    const ench = stack.getComponent("minecraft:enchantable");
+    for (const [id, level] of Object.entries(meta.enchants)) {
+      ench?.addEnchantment({ type: EnchantmentTypes.get(id), level: Number(level) || 1 });
+    }
+  }
+  return stack;
+}
+
 class MockItemEntity extends MockEntity {
-  constructor(typeId, amount) {
+  constructor(typeId, amount, meta) {
     super("minecraft:item", { x: 0.5, y: 100.2, z: 1.5 }, { id: "item-" + Math.random().toString(36).slice(2, 8) });
-    this.stack = new ItemStack(typeId, amount);
+    this.stack = applyItemMeta(new ItemStack(typeId, amount), meta);
     this.bounds = { width: 0.3, height: 0.3 };
   }
 }
@@ -425,12 +443,13 @@ function handleEvent(body) {
       // pick up the named drop entity if one exists, else spawn a fresh drop
       let ent = body.id ? entityById(body.id) : undefined;
       if (!ent) {
-        ent = new MockItemEntity(body.typeId || "minecraft:diamond", Number(body.amount) || 1);
+        ent = new MockItemEntity(body.typeId || "minecraft:diamond", Number(body.amount) || 1, body.meta);
         ent.bounds = { width: 0.3, height: 0.3 };
         state.entities.push(ent);
-      } else if (body.typeId) {
+      } else if (body.typeId || body.meta) {
         // re-skin the existing drop so the scenario can pick a different item
-        ent.stack = new ItemStack(body.typeId, Number(body.amount) || ent.stack?.amount || 1);
+        const stack = new ItemStack(body.typeId || ent.stack?.typeId, Number(body.amount) || ent.stack?.amount || 1);
+        ent.stack = applyItemMeta(stack, body.meta);
       }
       const ev = { entity: player, item: ent, cancel: false };
       emit("before:entityItemPickup", ev);
@@ -454,7 +473,13 @@ function inventorySummary(container) {
   const out = [];
   for (let i = 0; i < container.size; i++) {
     const it = container.getItem(i);
-    if (it) out.push({ slot: i, id: it.typeId, amount: it.amount });
+    if (!it) continue;
+    const row = { slot: i, id: it.typeId, amount: it.amount };
+    if (it.nameTag) row.name = it.nameTag;
+    if (it._ench?.length) row.ench = Object.fromEntries(it._ench.map((e) => [e.id, e.level]));
+    if (it._lore?.length) row.lore = [...it._lore];
+    if (it.durability?.damage) row.damage = it.durability.damage;
+    out.push(row);
   }
   return out;
 }

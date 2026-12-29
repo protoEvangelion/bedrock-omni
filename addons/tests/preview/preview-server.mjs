@@ -44,6 +44,18 @@ const nextId = (() => {
   return (p) => `${p}-${++n}`;
 })();
 
+export class EnchantmentType {
+  constructor(id) {
+    this.id = id;
+    this.maxLevel = 5;
+  }
+}
+
+export const EnchantmentTypes = {
+  get: (id) => (id ? new EnchantmentType(String(id)) : undefined),
+  getAll: () => [],
+};
+
 export class ItemStack {
   constructor(typeId, amount = 1) {
     this.typeId = typeId;
@@ -53,12 +65,52 @@ export class ItemStack {
     )
       ? 1
       : 64;
-    this.durability = { damage: 0, maxDurability: 32000 };
+    this.durability = {
+      damage: 0,
+      maxDurability: /_pickaxe|_sword|_axe|_shovel|_hoe|_helmet|_chestplate|_leggings|_boots/.test(typeId) ? 1561 : 32000,
+    };
+    this.nameTag = undefined;
+    this._lore = [];
+    this._ench = [];
+  }
+  getLore() {
+    return [...this._lore];
+  }
+  setLore(list) {
+    this._lore = Array.isArray(list) ? list.map(String) : [];
   }
   getComponent(id) {
     if (id === "minecraft:durability") return this.durability;
+    if (id === "minecraft:enchantable") {
+      const st = this;
+      return {
+        getEnchantments: () => st._ench.map((e) => ({ type: new EnchantmentType(e.id), level: e.level })),
+        addEnchantment: (e) => {
+          const eid = typeof e.type === "string" ? e.type : e.type?.id;
+          if (!eid) return;
+          const ex = st._ench.find((x) => x.id === eid);
+          if (ex) ex.level = e.level;
+          else st._ench.push({ id: eid, level: e.level });
+        },
+        addEnchantments: (list) => (list ?? []).forEach((e) => st.getComponent("minecraft:enchantable").addEnchantment(e)),
+        getEnchantment: (t) => {
+          const eid = typeof t === "string" ? t : t?.id;
+          return st._ench.find((x) => x.id === eid);
+        },
+      };
+    }
     return undefined;
   }
+}
+
+/** Copy an ItemStack (type, amount, metadata) - used when containers split stacks. */
+export function cloneStack(src, amount) {
+  const out = new ItemStack(src.typeId, amount ?? src.amount);
+  if (src.nameTag !== undefined) out.nameTag = src.nameTag;
+  if (src._lore?.length) out._lore = [...src._lore];
+  if (src._ench?.length) out._ench = src._ench.map((e) => ({ ...e }));
+  if (src.durability && out.durability) out.durability.damage = src.durability.damage;
+  return out;
 }
 
 export class Container {
@@ -78,6 +130,11 @@ export class Container {
     for (let i = 0; i < this.size && left > 0; i++) {
       const it = this.items[i];
       if (!it || it.typeId !== stack.typeId || it.amount >= max) continue;
+      // metadata-bearing stacks only merge with identical ones
+      if (it.nameTag !== stack.nameTag) continue;
+      if ((it._ench?.length ?? 0) !== (stack._ench?.length ?? 0)) continue;
+      if ((it._lore?.length ?? 0) !== (stack._lore?.length ?? 0)) continue;
+      if ((it.durability?.damage ?? 0) !== (stack.durability?.damage ?? 0)) continue;
       const add = Math.min(max - it.amount, left);
       it.amount += add;
       left -= add;
@@ -85,7 +142,7 @@ export class Container {
     for (let i = 0; i < this.size && left > 0; i++) {
       if (this.items[i]) continue;
       const add = Math.min(max, left);
-      this.items[i] = new ItemStack(stack.typeId, add);
+      this.items[i] = cloneStack(stack, add);
       left -= add;
     }
     return left > 0 ? { amount: left } : undefined;

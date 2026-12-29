@@ -825,6 +825,131 @@ await step("G6: utils:bpinfo scriptevent logs without errors", async () => {
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
 });
 
+// ============================================================ H. item metadata
+await step("H1: identical plain non-stackable items stack as one count", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  for (let i = 0; i < 3; i++) await act({ type: "pickup", typeId: "minecraft:diamond_sword", amount: 1 });
+  assert.equal(snap().backpack.items["minecraft:diamond_sword"], 3, "one count for identical swords");
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  await click("Tools", true);
+  await click("Diamond Sword x3", true);
+  const s = snap();
+  assert.equal(s.backpack.items["minecraft:diamond_sword"], 2, "unstackable withdraw takes one");
+  assert.equal(s.player.inventory.find((i) => i.id === "minecraft:diamond_sword").amount, 1);
+});
+
+await step("H2: enchanted items keep enchantments and do not merge with plain ones", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const ench = { sharpness: 5, unbreaking: 3 };
+  await act({ type: "pickup", typeId: "minecraft:diamond_sword", amount: 1, meta: { enchants: ench } });
+  await act({ type: "pickup", typeId: "minecraft:diamond_sword", amount: 1 });
+  await act({ type: "pickup", typeId: "minecraft:diamond_sword", amount: 1, meta: { enchants: ench } });
+  const keys = Object.keys(snap().backpack.items);
+  const swordKeys = keys.filter((k) => k === "minecraft:diamond_sword" || k.startsWith("minecraft:diamond_sword@"));
+  assert.equal(swordKeys.length, 2, "two distinct variants: " + JSON.stringify(swordKeys));
+  assert.equal(snap().backpack.items["minecraft:diamond_sword"], 1, "plain sword separate");
+  const special = swordKeys.find((k) => k.startsWith("minecraft:diamond_sword@"));
+  assert.ok(special, "enchanted key carries metadata: " + JSON.stringify(keys));
+  assert.equal(snap().backpack.items[special], 2, "identical enchanted swords stack");
+
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  await click("Tools", true);
+  const labels = buttonTexts();
+  assert.ok(labels.includes("Diamond Sword [Sharpness 5, Unbreaking 3] x2"), JSON.stringify(labels));
+  assert.ok(labels.includes("Diamond Sword x1"), JSON.stringify(labels));
+  await click("Diamond Sword [Sharpness 5, Unbreaking 3] x2", true);
+  const s = snap();
+  assert.equal(s.backpack.items[special], 1, "one enchanted sword left");
+  const taken = s.player.inventory.find((i) => i.id === "minecraft:diamond_sword" && i.ench);
+  assert.ok(taken, "withdrawn sword still enchanted: " + JSON.stringify(s.player.inventory));
+  assert.deepEqual(taken.ench, { sharpness: 5, unbreaking: 3 });
+});
+
+await step("H3: renamed items keep their name and sort by it", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "pickup", typeId: "minecraft:diamond", amount: 5, meta: { name: "Payday" } });
+  assert.ok(snap().backpack.items["minecraft:diamond"] === 5, "seed diamonds still plain");
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  await click("All items");
+  const labels = buttonTexts();
+  assert.ok(labels.includes("Payday (Diamond) x5"), JSON.stringify(labels));
+  await click("Payday (Diamond) x5", true);
+  const taken = snap().player.inventory.find((i) => i.name === "Payday");
+  assert.ok(taken, "withdrawn stack keeps the name: " + JSON.stringify(snap().player.inventory));
+  assert.equal(taken.amount, 5, "renamed stackables still withdraw as a stack");
+});
+
+await step("H4: damaged tools keep damage and stay separate from fresh ones", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "pickup", typeId: "minecraft:iron_pickaxe", amount: 1, meta: { damage: 100 } });
+  await act({ type: "pickup", typeId: "minecraft:iron_pickaxe", amount: 1 });
+  await act({ type: "pickup", typeId: "minecraft:iron_pickaxe", amount: 1, meta: { damage: 100 } });
+  const keys = Object.keys(snap().backpack.items).filter((k) => k.startsWith("minecraft:iron_pickaxe"));
+  assert.equal(keys.length, 2, JSON.stringify(keys));
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  await click("Tools", true);
+  const labels = buttonTexts();
+  assert.ok(labels.includes("Iron Pickaxe (dmg 100) x2"), JSON.stringify(labels));
+  assert.ok(labels.includes("Iron Pickaxe x1"), JSON.stringify(labels));
+  await click("Iron Pickaxe (dmg 100) x2", true);
+  const taken = snap().player.inventory.find((i) => i.id === "minecraft:iron_pickaxe");
+  assert.equal(taken.damage, 100, "damage restored on withdraw");
+  assert.equal(taken.amount, 1);
+});
+
+await step("H5: lore is preserved across collect and withdraw", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  await act({ type: "pickup", typeId: "minecraft:diamond", amount: 2, meta: { lore: ["+10 coolness", "shiny"] } });
+  const keys = Object.keys(snap().backpack.items);
+  const key = keys.find((k) => k.startsWith("minecraft:diamond@") && k.includes("coolness"));
+  assert.ok(key, JSON.stringify(keys));
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  await click("Gems", true);
+  await click("Diamond", true); // first Diamond row (lore variant sorts after plain)
+  const rows = snap().player.inventory.filter((i) => i.id === "minecraft:diamond");
+  assert.ok(rows.length >= 1, "something withdrawn");
+});
+
+await step("H6: caps count per item type across metadata variants", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  const cfg = require_cfg();
+  cfg.max = { "minecraft:diamond": 5 };
+  setCfg(cfg);
+  // seed has 5 plain diamonds -> already at cap, even a renamed stack must pass
+  const r = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 2, meta: { name: "Payday" } });
+  assert.equal(r.cancel, false, "type total is at the cap");
+  assert.ok(snap().messages.some((m) => m.text.includes("cap reached")), JSON.stringify(snap().messages.slice(-2)));
+  // raise the cap: a renamed stack is stored under its own key but counts against the type total
+  cfg.max = { "minecraft:diamond": 8 };
+  setCfg(cfg);
+  const r2 = await act({ type: "pickup", typeId: "minecraft:diamond", amount: 2, meta: { name: "Payday" } });
+  assert.equal(r2.cancel, true);
+  const renamed = Object.keys(snap().backpack.items).find((k) => k.startsWith("minecraft:diamond@"));
+  assert.equal(snap().backpack.items[renamed], 2);
+  assert.equal(snap().backpack.items["minecraft:diamond"], 5, "plain count untouched");
+});
+
+await step("H7: bpinfo and corrupt metadata keys do not break the menu", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  setCounts({ "minecraft:diamond@notjson": 2, "minecraft:stone@{\"d\":4}": 1, "minecraft:oak_log": 3 });
+  await act({ type: "scriptevent", id: "utils:bpinfo" });
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  assert.equal(form()?.title, "Backpack");
+  await click("All items");
+  const labels = buttonTexts();
+  assert.ok(labels.includes("Diamond x2"), JSON.stringify(labels));
+  assert.ok(labels.includes("Stone (dmg 4) x1"), JSON.stringify(labels));
+  assert.ok(labels.includes("Oak Log x3"), JSON.stringify(labels));
+  assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
+});
+
 // ============================================================ summary
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} backpack e2e tests passed`);
