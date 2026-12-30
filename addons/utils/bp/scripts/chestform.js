@@ -75,8 +75,11 @@ export class ChestForm {
   }
 
   /**
-   * Append the player's own inventory as buttons after the 66 layout's slots,
-   * which the chest UI draws in the inventory and hotbar rows underneath.
+   * Append the player's own 36 container slots as buttons after the layout's
+   * slots: 66 -> button 66..101, 76 -> button 76..111. The 76 JSON-UI draws
+   * buttons 76..111 as clickable cells in the inventory (85..111, main
+   * inventory slots 9..35) and hotbar (76..84, slots 0..8) rows, so a click
+   * comes back as selection 76 + container slot index.
    */
   inventory(player, { icon, name }) {
     if (this.size < 66) return this;

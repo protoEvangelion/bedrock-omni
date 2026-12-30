@@ -202,7 +202,7 @@
                                                     "inventory_label@chest_ui_inventory_system.inventory_label": {}
                                                 },
                                                 {
-                                                    "inventory_items@chest_ui_inventory_system.inventory_items": {}
+                                                    "inventory_grid@chest_ui.bp_inv_grid": {}
                                                 },
                                                 {
                                                     "gap3@common.empty_panel": {
@@ -211,7 +211,7 @@
                                                     }
                                                 },
                                                 {
-                                                    "hotbar_items@chest_ui_inventory_system.hotbar_items": {}
+                                                    "inventory_hotbar@chest_ui.bp_inv_hotbar": {}
                                                 }
                                             ]
                                         }
@@ -278,6 +278,95 @@
                     "size": [40, 18]
                 }
             }
+        ]
+    },
+    // Clickable player inventory rows for the 76 layout. chestform.js
+    // form.inventory() appends the player's 36 container slots as form
+    // buttons 76..111: 76 = hotbar slot 0 .. 84 = hotbar slot 8, and
+    // 85..111 = main inventory slots 9..35 (three 9 wide rows). Each cell
+    // is a collection_index control on chest_ui's item panel (a
+    // common.button pressing button.form_button_click) - the same structure
+    // bp_tabs uses for 60..69 - so a click reaches the script as a
+    // selection of 76..111 and the script stores that exact slot.
+    "bp_inv_button@chest_ui.inventory_item_panel": {
+        "size": [18, 18]
+    },
+    "bp_inv_row_85": {
+        "type": "stack_panel",
+        "orientation": "horizontal",
+        "size": ["default", 18],
+        "collection_name": "form_buttons",
+        "controls": [
+            { "c85@chest_ui.bp_inv_button": { "collection_index": 85 } },
+            { "c86@chest_ui.bp_inv_button": { "collection_index": 86 } },
+            { "c87@chest_ui.bp_inv_button": { "collection_index": 87 } },
+            { "c88@chest_ui.bp_inv_button": { "collection_index": 88 } },
+            { "c89@chest_ui.bp_inv_button": { "collection_index": 89 } },
+            { "c90@chest_ui.bp_inv_button": { "collection_index": 90 } },
+            { "c91@chest_ui.bp_inv_button": { "collection_index": 91 } },
+            { "c92@chest_ui.bp_inv_button": { "collection_index": 92 } },
+            { "c93@chest_ui.bp_inv_button": { "collection_index": 93 } }
+        ]
+    },
+    "bp_inv_row_94": {
+        "type": "stack_panel",
+        "orientation": "horizontal",
+        "size": ["default", 18],
+        "collection_name": "form_buttons",
+        "controls": [
+            { "c94@chest_ui.bp_inv_button": { "collection_index": 94 } },
+            { "c95@chest_ui.bp_inv_button": { "collection_index": 95 } },
+            { "c96@chest_ui.bp_inv_button": { "collection_index": 96 } },
+            { "c97@chest_ui.bp_inv_button": { "collection_index": 97 } },
+            { "c98@chest_ui.bp_inv_button": { "collection_index": 98 } },
+            { "c99@chest_ui.bp_inv_button": { "collection_index": 99 } },
+            { "c100@chest_ui.bp_inv_button": { "collection_index": 100 } },
+            { "c101@chest_ui.bp_inv_button": { "collection_index": 101 } },
+            { "c102@chest_ui.bp_inv_button": { "collection_index": 102 } }
+        ]
+    },
+    "bp_inv_row_103": {
+        "type": "stack_panel",
+        "orientation": "horizontal",
+        "size": ["default", 18],
+        "collection_name": "form_buttons",
+        "controls": [
+            { "c103@chest_ui.bp_inv_button": { "collection_index": 103 } },
+            { "c104@chest_ui.bp_inv_button": { "collection_index": 104 } },
+            { "c105@chest_ui.bp_inv_button": { "collection_index": 105 } },
+            { "c106@chest_ui.bp_inv_button": { "collection_index": 106 } },
+            { "c107@chest_ui.bp_inv_button": { "collection_index": 107 } },
+            { "c108@chest_ui.bp_inv_button": { "collection_index": 108 } },
+            { "c109@chest_ui.bp_inv_button": { "collection_index": 109 } },
+            { "c110@chest_ui.bp_inv_button": { "collection_index": 110 } },
+            { "c111@chest_ui.bp_inv_button": { "collection_index": 111 } }
+        ]
+    },
+    "bp_inv_grid": {
+        "type": "stack_panel",
+        "orientation": "vertical",
+        "size": ["default", "default"],
+        "controls": [
+            { "row1@chest_ui.bp_inv_row_85": {} },
+            { "row2@chest_ui.bp_inv_row_94": {} },
+            { "row3@chest_ui.bp_inv_row_103": {} }
+        ]
+    },
+    "bp_inv_hotbar": {
+        "type": "stack_panel",
+        "orientation": "horizontal",
+        "size": ["default", 18],
+        "collection_name": "form_buttons",
+        "controls": [
+            { "c76@chest_ui.bp_inv_button": { "collection_index": 76 } },
+            { "c77@chest_ui.bp_inv_button": { "collection_index": 77 } },
+            { "c78@chest_ui.bp_inv_button": { "collection_index": 78 } },
+            { "c79@chest_ui.bp_inv_button": { "collection_index": 79 } },
+            { "c80@chest_ui.bp_inv_button": { "collection_index": 80 } },
+            { "c81@chest_ui.bp_inv_button": { "collection_index": 81 } },
+            { "c82@chest_ui.bp_inv_button": { "collection_index": 82 } },
+            { "c83@chest_ui.bp_inv_button": { "collection_index": 83 } },
+            { "c84@chest_ui.bp_inv_button": { "collection_index": 84 } }
         ]
     },
     "bp_text_button": {

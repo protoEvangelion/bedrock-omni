@@ -730,7 +730,8 @@ async function contentsChest(player) {
     return contentsChest(player);
   }
   if (sel >= CHEST_SLOTS) {
-    // clicked one of the player's own inventory slots: store that stack
+    // clicked one of the player's own inventory slots (buttons 76..111, drawn
+    // clickable by the 76 layout): store that stack
     storeFromInventory(player, sel - CHEST_SLOTS);
     return contentsChest(player);
   }
@@ -950,7 +951,8 @@ function ejectUncollected(player) {
 }
 
 /** Move the stack in inventory slot `index` into the backpack (click on the
- *  inventory rows of the 66 layout). */
+ *  inventory rows of the 76/66 layout; index = button - CHEST_SLOTS, where
+ *  0..8 are the hotbar slots and 9..35 the main inventory). */
 function storeFromInventory(player, index) {
   try {
     const inv = player.getComponent("minecraft:inventory")?.container;
@@ -1156,6 +1158,10 @@ async function rulesGrid(player, gi, pageArg) {
     removeMember(player, gi, slice[sel]);
     return rulesPage(player, gi, page);
   }
+  if (sel >= CHEST_SLOTS) {
+    storeFromInventory(player, sel - CHEST_SLOTS);
+    return rulesPage(player, gi, page);
+  }
   return rulesPage(player, gi, page);
 }
 
@@ -1222,6 +1228,10 @@ async function rulesPicker(player, gi, pageArg, gridPage = 0) {
     const id = slice[sel];
     if (id === IDS.backpack) player.sendMessage("\u00a7eThe backpack itself cannot be a rule");
     else addMember(player, gi, id);
+    return rulesPicker(player, gi, page, gridPage);
+  }
+  if (sel >= CHEST_SLOTS) {
+    storeFromInventory(player, sel - CHEST_SLOTS);
     return rulesPicker(player, gi, page, gridPage);
   }
   return rulesPicker(player, gi, page, gridPage);

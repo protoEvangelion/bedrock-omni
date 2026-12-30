@@ -2,6 +2,7 @@
 // through the preview harness bridge - every menu, rule, edge case.
 // Run: node tests/preview/run-backpack.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { register } from "node:module";
 
 register("./preview-loader.mjs", import.meta.url);
@@ -283,6 +284,68 @@ await step("B1: contents is a 76 button chest form: 60 slots (12 wide) + sidebar
   assert.equal(chestAt(73).name, "1/1", "page control");
 });
 
+await step("B1b: clicking each inventory button 76..111 stores that exact container slot", async () => {
+  await fresh();
+  const inv = P().inventory;
+  for (let i = 0; i < inv.size; i++) inv.setItem(i, undefined);
+  const ids = [];
+  for (let i = 0; i < 36; i++) {
+    const id = `minecraft:slot_test_${String(i).padStart(2, "0")}`;
+    ids.push(id);
+    inv.setItem(i, new ItemStack(id, i + 1));
+  }
+  await act({ type: "wear_backpack" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
+  assert.equal(form().buttons.length, CHEST_SLOTS + 36, "76 layout + 36 inventory buttons");
+  // 76..84 = hotbar (container 0..8), 85..111 = main inventory (container 9..35)
+  for (let i = 0; i < 36; i++) {
+    await clickSlot(76 + i);
+    const s = snap();
+    assert.equal(s.backpack.items[ids[i]], i + 1, `button ${76 + i} must store container slot ${i}`);
+    assert.equal(s.player.inventory.some((it) => it.id === ids[i]), false, `${ids[i]} left the inventory`);
+    assert.equal(s.player.inventory.filter((it) => it.id.startsWith("minecraft:slot_test_")).length, 35 - i, "only that slot moved");
+  }
+  const stored = Object.keys(snap().backpack.items).filter((k) => k.startsWith("minecraft:slot_test_"));
+  assert.equal(stored.length, 36, JSON.stringify(stored));
+  assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
+});
+
+await step("B1c: 76 layout JSON-UI binds collection_index 76..111 to clickable form buttons", async () => {
+  const raw = fs.readFileSync(new URL("../../utils/rp/ui/chest_server_form.json", import.meta.url), "utf8");
+  const json = JSON.parse(raw.replace(/\/\/.*$/gm, ""));
+  const tpl = JSON.stringify(json.bp_template);
+  assert.ok(tpl.includes("inventory_grid@chest_ui.bp_inv_grid"), "bp_template draws the clickable inventory grid");
+  assert.ok(tpl.includes("inventory_hotbar@chest_ui.bp_inv_hotbar"), "bp_template draws the clickable hotbar row");
+  assert.ok(!tpl.includes("chest_ui_inventory_system.inventory_items"), "static (non clickable) main inventory rows are gone");
+  assert.ok(!tpl.includes("chest_ui_inventory_system.hotbar_items"), "static (non clickable) hotbar row is gone");
+  assert.ok(tpl.includes("chest_ui_inventory_system.inventory_label"), "the inventory label stays");
+  const panel = JSON.stringify(json["bp_inv_button@chest_ui.inventory_item_panel"]);
+  assert.ok(panel && panel.includes("[18,18]"), "bp_inv_button sizes a cell to 18x18");
+  assert.ok(raw.includes("\"bp_inv_button@chest_ui.inventory_item_panel\": {"), "bp_inv_button inherits chest_ui.inventory_item_panel");
+  assert.equal(json["inventory_item@common.button"]["$pressed_button_name"], "button.form_button_click");
+  const indices = (name) => {
+    const row = json[name];
+    assert.ok(row, `${name} exists`);
+    assert.equal(row.collection_name, "form_buttons", `${name} is bound to the form button collection`);
+    return row.controls.map((c) => {
+      const [key, val] = Object.entries(c)[0];
+      assert.ok(key.endsWith("@chest_ui.bp_inv_button"), `${name}: ${key} is a clickable inventory cell`);
+      return val.collection_index;
+    });
+  };
+  const range = (from, n) => Array.from({ length: n }, (_, i) => from + i);
+  // hotbar row: 76..84 = hotbar slots 0..8 (left to right)
+  assert.deepEqual(indices("bp_inv_hotbar"), range(76, 9));
+  // main inventory: three 9 wide rows 85..111 = container slots 9..35
+  assert.deepEqual(indices("bp_inv_row_85"), range(85, 9));
+  assert.deepEqual(indices("bp_inv_row_94"), range(94, 9));
+  assert.deepEqual(indices("bp_inv_row_103"), range(103, 9));
+  assert.deepEqual(json.bp_inv_grid.controls.map((c) => Object.entries(c)[0][0]), [
+    "row1@chest_ui.bp_inv_row_85",
+    "row2@chest_ui.bp_inv_row_94",
+    "row3@chest_ui.bp_inv_row_103",
+  ]);
+});
 await step("B2: sidebar switches the view and marks the active group", async () => {
   await formView("All items");
   await click("Ore");
