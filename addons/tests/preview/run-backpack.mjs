@@ -261,13 +261,23 @@ await step("B1: contents is a 76 button chest form: 60 slots (12 wide) + sidebar
   assert.equal(f.buttons.length, CHEST_SLOTS + 36, "76 slots + the player's 36 inventory buttons");
   const items = chestItems();
   assert.equal(items[0].name, "Oak Log", "default sort is count high-low");
-  assert.equal(items[0].stack, 99, "corner number maxes at 99");
+  assert.equal(items[0].stack, 64, "one storage slot holds at most 64 items");
   assert.equal(items[0].icon, "textures/blocks/log_oak");
   const bread = items.find((s) => s.name === "Bread");
   assert.equal(bread.stack, 9);
   assert.equal(bread.icon, "textures/items/bread");
   const oak = items.find((s) => s.name === "Oak Log");
   assert.ok(oak.lore.some((l) => l.includes("200 in the backpack")), JSON.stringify(oak.lore));
+  // 200 oak logs = 4 slots (64/64/64/8), 130 stone = 3 slots (64/64/2)
+  assert.deepEqual(
+    items.filter((s) => s.name === "Oak Log").map((s) => s.stack),
+    [64, 64, 64, 8],
+  );
+  assert.deepEqual(
+    items.filter((s) => s.name === "Stone").map((s) => s.stack),
+    [64, 64, 2],
+  );
+  assert.equal(items.length, 16, "16 slots for the 11 seeded item types");
   assert.ok(chestControl("Sort"), "sort control");
   assert.ok(chestControl("Search"), "search control");
   assert.equal(chestAt(73).name, "1/1", "page control");
@@ -285,24 +295,31 @@ await step("B2: sidebar switches the view and marks the active group", async () 
   assert.equal(chestAt(60).name, "All items *");
 });
 
-await step("B3: 2 pages -> Next / Prev controls, last page shorter", async () => {
+await step("B3: paging counts slots: 100 types x 100 = 200 slots = 4 pages, last page shorter", async () => {
   await fresh();
   const many = {};
-  for (let i = 0; i < 100; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000 - i;
+  for (let i = 0; i < 100; i++) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 100;
   setCounts(many);
   await act({ type: "wear_backpack" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
-  assert.equal(chestAt(73).name, "1/2", JSON.stringify(chestSlots().map((s) => s.name)));
+  // 100 items each split into 64 + 36 = 2 slots -> 200 slots, 60 per page
+  assert.equal(chestAt(73).name, "1/4", JSON.stringify(chestSlots().map((s) => s.name)));
   assert.equal(chestAt(70).name, " ", "no prev on page 1");
   assert.equal(chestAt(74).name, ">>");
   assert.equal(chestItems().length, 60);
   await click(">>");
-  assert.equal(chestAt(73).name, "2/2");
+  assert.equal(chestAt(73).name, "2/4");
   assert.equal(chestAt(70).name, "<<");
-  assert.equal(chestItems().length, 40);
+  assert.equal(chestItems().length, 60);
+  await click(">>");
+  assert.equal(chestAt(73).name, "3/4");
+  assert.equal(chestItems().length, 60);
+  await click(">>");
+  assert.equal(chestAt(73).name, "4/4");
+  assert.equal(chestItems().length, 20, "200 = 3 x 60 + 20");
   assert.equal(chestAt(74).name, " ", "no next on the last page");
   await click("<<");
-  assert.equal(chestAt(73).name, "1/2");
+  assert.equal(chestAt(73).name, "3/4");
 });
 
 await step("B4: switching group resets the page to 1", async () => {
@@ -364,7 +381,7 @@ await step("B8: Sort control cycles all four orders, persists, and resets the pa
   await click("Sort");
   assert.equal(chestItems()[0].name, "Oak Log", "back to count high-low");
   const many = {};
-  for (let i = 70; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 1000;
+  for (let i = 70; i > 0; i--) many[`minecraft:item_${String(i).padStart(2, "0")}`] = 64;
   setCounts(many);
   await act({ type: "form_cancel" });
   await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
@@ -462,6 +479,91 @@ await step("C7: item with maxAmount 1 withdraws exactly 1 (diamond sword)", asyn
   await click("Diamond Sword");
   assert.equal(snap().backpack.items["minecraft:diamond_sword"], 3);
   assert.equal(snap().player.inventory.find((i) => i.id === "minecraft:diamond_sword").amount, 1);
+});
+
+await step("C8: 130 of an item is 3 slots (64/64/2); clicking takes 64 and redraws 64+2", async () => {
+  await fresh();
+  setCounts({ "minecraft:stone": 130 });
+  await act({ type: "wear_backpack" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
+  const slots = () => chestItems().filter((s) => s.name === "Stone");
+  assert.deepEqual(slots().map((s) => s.stack), [64, 64, 2], "full 64s first, remainder last");
+  assert.ok(slots().every((s) => s.lore.some((l) => l.includes("130 in the backpack"))), JSON.stringify(slots()[0].lore));
+  await clickSlot(slots()[0].slot);
+  let s = snap();
+  assert.equal(s.backpack.items["minecraft:stone"], 66, "only this slot's 64 came out");
+  assert.equal(s.player.inventory.find((i) => i.id === "minecraft:stone").amount, 64);
+  assert.deepEqual(slots().map((x) => x.stack), [64, 2], "66 left displays as 64 + 2");
+  assert.ok(slots().every((x) => x.lore.some((l) => l.includes("66 in the backpack"))), JSON.stringify(slots()[0].lore));
+  await clickSlot(slots()[0].slot);
+  s = snap();
+  assert.equal(s.backpack.items["minecraft:stone"], 2, "second full slot takes another 64");
+  assert.deepEqual(slots().map((x) => x.stack), [2]);
+  await clickSlot(slots()[0].slot);
+  assert.equal(snap().backpack.items["minecraft:stone"], undefined, "remainder slot empties the key");
+  assert.equal(chestItems().length, 0);
+  assert.equal(chestAt(73).name, "1/1");
+});
+
+await step("C9: 64 boundaries - 65 -> [64,1], 64 -> [64], 128 -> [64,64] with no empty third slot", async () => {
+  const stacks = async (n) => {
+    await fresh();
+    setCounts({ "minecraft:stone": n });
+    await act({ type: "wear_backpack" });
+    await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
+    return chestItems().filter((s) => s.name === "Stone").map((s) => s.stack);
+  };
+  assert.deepEqual(await stacks(65), [64, 1]);
+  assert.deepEqual(await stacks(64), [64]);
+  assert.deepEqual(await stacks(128), [64, 64], "exact multiple of 64: no empty third slot");
+  assert.equal(chestItems().length, 2);
+  assert.deepEqual(await stacks(1), [1]);
+});
+
+await step("C10: metadata variants split into chunks independently", async () => {
+  await fresh();
+  const variantKey = `minecraft:diamond@${JSON.stringify({ l: ["+10 coolness"] })}`;
+  setCounts({ "minecraft:diamond": 130, [variantKey]: 70 });
+  await act({ type: "wear_backpack" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Ore" });
+  const dias = chestItems().filter((s) => s.name === "Diamond");
+  // count_desc: plain 130 first (64/64/2), then the lore variant 70 (64/6)
+  assert.deepEqual(dias.map((s) => s.stack), [64, 64, 2, 64, 6]);
+  assert.ok(dias.slice(0, 3).every((s) => s.lore.some((l) => l.includes("130 in the backpack"))), JSON.stringify(dias[0].lore));
+  assert.ok(dias.slice(3).every((s) => s.lore.some((l) => l.includes("70 in the backpack"))), JSON.stringify(dias[3].lore));
+  await clickSlot(dias[0].slot);
+  const s = snap();
+  assert.equal(s.backpack.items["minecraft:diamond"], 66, "plain diamonds lost one chunk");
+  assert.equal(s.backpack.items[variantKey], 70, "lore variant untouched");
+  // count high-low redraw: the 70 variant now sorts above the 66 plain stack
+  assert.deepEqual(chestItems().filter((x) => x.name === "Diamond").map((x) => x.stack), [64, 6, 64, 2]);
+});
+
+await step("C11: every sort mode keeps the chunks of one item adjacent", async () => {
+  await fresh();
+  setCounts({ "minecraft:oak_log": 130, "minecraft:dirt": 130, "minecraft:stone": 65, "minecraft:diamond": 5 });
+  await act({ type: "wear_backpack" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "All items" });
+  const grouped = (names, key) => {
+    const idx = names.map((n, i) => (n === key ? i : -1)).filter((i) => i >= 0);
+    return idx.length > 0 && idx[idx.length - 1] - idx[0] === idx.length - 1;
+  };
+  // count_desc: ties 130 broken by id (dirt then oak_log), then stone 65, diamond 5
+  let names = chestNames();
+  assert.equal(names.join(","), "Dirt,Dirt,Dirt,Oak Log,Oak Log,Oak Log,Stone,Stone,Diamond", names.join(","));
+  assert.ok(grouped(names, "Dirt") && grouped(names, "Oak Log") && grouped(names, "Stone"));
+  await click("Sort"); // count_asc: diamond 5, stone 65, then the 130s
+  names = chestNames();
+  assert.equal(names.join(","), "Diamond,Stone,Stone,Dirt,Dirt,Dirt,Oak Log,Oak Log,Oak Log", names.join(","));
+  assert.ok(grouped(names, "Dirt") && grouped(names, "Oak Log") && grouped(names, "Stone"));
+  await click("Sort"); // name A-Z: Diamond, Dirt x3, Oak Log x3, Stone x2
+  names = chestNames();
+  assert.equal(names.join(","), "Diamond,Dirt,Dirt,Dirt,Oak Log,Oak Log,Oak Log,Stone,Stone", names.join(","));
+  assert.ok(grouped(names, "Dirt") && grouped(names, "Oak Log") && grouped(names, "Stone"));
+  await click("Sort"); // name Z-A: Stone x2, Oak Log x3, Dirt x3, Diamond
+  names = chestNames();
+  assert.equal(names.join(","), "Stone,Stone,Oak Log,Oak Log,Oak Log,Dirt,Dirt,Dirt,Diamond", names.join(","));
+  assert.ok(grouped(names, "Dirt") && grouped(names, "Oak Log") && grouped(names, "Stone"));
 });
 
 // ============================================================ D. settings gone + cog
