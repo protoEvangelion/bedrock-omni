@@ -256,7 +256,8 @@ await step("backpack: 30 item types show as 30 icon slots in the chest grid", as
     "ink_sac", "glow_ink_sac", "paper", "book", "sugar", "egg", "clay_ball", "flint", "saddle", "name_tag",
     "nautilus_shell", "heart_of_the_sea", "shulker_shell", "nether_star", "totem_of_undying",
   ];
-  misc.forEach((id, i) => (many[`minecraft:${id}`] = 100 - i));
+  // <= 64 each so every type takes exactly one storage slot
+  misc.forEach((id, i) => (many[`minecraft:${id}`] = 64 - i));
   p.setDynamicProperty("ut_bp_items", JSON.stringify(many));
   await act({ type: "wear_backpack" });
   await act({ type: "sneak", on: true });
@@ -265,7 +266,7 @@ await step("backpack: 30 item types show as 30 icon slots in the chest grid", as
   await clickAction(60);
   assert.equal(chestItems().length, 30, "30 item types on page 1");
   assert.ok(chestByName("1/1"), JSON.stringify(chestOf().map((s) => s.name)));
-  assert.equal(chestItems().find((s) => s.name === "Bone").stack, 99, "corner number clamps at 99");
+  assert.equal(chestItems().find((s) => s.name === "Bone").stack, 64, "slot stack is the chunk size (max 64)");
   assert.equal(Object.keys(snap().backpack.items).length, 30, "storage untouched by browsing");
 });
 

@@ -13,7 +13,8 @@ import { applyPickup, defaultConfig, groupOf, inGroup, matchPreset, presetLabel,
 // same chest slot) and as a lamp (lantern.js gives night vision while worn).
 //
 // Two separate screens:
-//   Backpack  - what it holds (chest form view + withdraw), 60 per page
+//   Backpack  - what it holds (chest form view + withdraw), 60 slots per page,
+//               one slot = at most 64 items (like a real inventory)
 //   Rules     - what it collects: chest form grids per group (60 per page,
 //               270 items max) plus a catalogue picker. Settings are always
 //               on: collector true, never auto-delete, caps enforced with the
@@ -59,6 +60,7 @@ const TAB_ICONS = {
   blocks: "minecraft:stone",
 };
 const CHEST_PAGE = 60; // item slots per page (12 wide x 5 rows)
+const SLOT_STACK = 64; // items one storage slot can hold
 const SIDEBAR_START = 60; // 9 view tabs (60..68) + cog (69)
 const SLOT_COG = 69; // rules root (All items) or the active group's rules
 const SLOT_PREV = 70;
@@ -612,6 +614,23 @@ function setQuery(player, q) {
   else QUERIES.delete(player.id);
 }
 
+/** Split sorted entries ([key, total]) into storage slots of at most
+ *  SLOT_STACK items: full 64s first, the remainder last. Expanded AFTER
+ *  sorting so every chunk of the same key stays adjacent. Each chunk is
+ *  [key, chunkSize, total] where total is the whole stored amount of the key. */
+function expandChunks(rows) {
+  const out = [];
+  for (const [key, n] of rows) {
+    let left = n;
+    while (left > 0) {
+      const chunk = Math.min(left, SLOT_STACK);
+      out.push([key, chunk, n]);
+      left -= chunk;
+    }
+  }
+  return out;
+}
+
 async function contentsChest(player) {
   const cfg = hydrateCfg(player, getCfg(player));
   const view = getView(player);
@@ -622,22 +641,24 @@ async function contentsChest(player) {
     Object.entries(counts).filter(([id, n]) => n > 0 && matchesView(id, cfg, view) && matchesQuery(id, q)),
     sort.id,
   );
-  const pages = Math.max(1, Math.ceil(rows.length / CHEST_PAGE));
+  // one slot = at most 64 items (paging counts slots, not item types)
+  const chunks = expandChunks(rows);
+  const pages = Math.max(1, Math.ceil(chunks.length / CHEST_PAGE));
   const page = Math.min(getPage(player), pages - 1);
   setPage(player, page);
-  const slice = rows.slice(page * CHEST_PAGE, (page + 1) * CHEST_PAGE);
+  const slice = chunks.slice(page * CHEST_PAGE, (page + 1) * CHEST_PAGE);
 
   const form = new ChestForm(
     CHEST_SLOTS,
-    `Backpack - ${view === "all" ? "All items" : view}${q ? ` - "${q}"` : ""}${rows.length ? "" : " (empty)"}`,
+    `Backpack - ${view === "all" ? "All items" : view}${q ? ` - "${q}"` : ""}${chunks.length ? "" : " (empty)"}`,
   );
-  slice.forEach(([key, n], i) => {
+  slice.forEach(([key, amount, total], i) => {
     const typeId = typeOfKey(key);
     form.slot(i, {
       name: labelOfKey(key),
-      lore: [`\u00a7e${n} in the backpack`, "\u00a77Click to take a stack out"],
+      lore: [`\u00a7e${total} in the backpack`, `\u00a77Click to take ${amount} out`],
       texture: iconFor(typeId),
-      stack: n > 99 ? 99 : n,
+      stack: amount,
     });
   });
   // top tab row: one icon tab per view (all items + groups). Slot 69 holds the
@@ -704,7 +725,8 @@ async function contentsChest(player) {
   }
   if (sel === SLOT_SEARCH) return searchBox(player);
   if (sel >= 0 && sel < slice.length) {
-    withdraw(player, slice[sel][0]);
+    // take ONLY this slot's chunk (never the whole stored amount)
+    withdraw(player, slice[sel][0], slice[sel][1]);
     return contentsChest(player);
   }
   if (sel >= CHEST_SLOTS) {
@@ -805,7 +827,9 @@ async function pageMenuList(player) {
   return groupMenu(player);
 }
 
-function withdraw(player, key) {
+/** Take items out of the store. `limit` caps the withdrawal to one slot's
+ *  chunk; without it the whole stack size (maxAmount) is taken. */
+function withdraw(player, key, limit) {
   try {
     const b = bucketOf(key);
     const shard = readShard(player, b);
@@ -818,7 +842,9 @@ function withdraw(player, key) {
     } catch {
       /* ignore */
     }
-    const take = Math.min(have, max);
+    const cap = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : Infinity;
+    const take = Math.min(have, max, cap);
+    if (take <= 0) return;
     const inv = player.getComponent("minecraft:inventory")?.container;
     let left = take;
     try {
