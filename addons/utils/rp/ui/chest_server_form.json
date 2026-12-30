@@ -165,7 +165,7 @@
                                         "stack": {
                                             "type": "stack_panel",
                                             "orientation": "vertical",
-                                            "size": ["274px", "100%c"],
+                                            "size": ["216px", "100%c"],
                                             "controls": [
                                                 {
                                                     "gap@common.empty_panel": {
@@ -183,14 +183,15 @@
                                                     "text@chest_ui.chest_label": {}
                                                 },
                                                 {
-                                                    "type": "stack_panel",
-                                                    "orientation": "vertical",
-                                                    "size": ["216px", "default"],
-                                                    "controls": [
-                                                        { "tabs@chest_ui.bp_tabs": { "size": [216, 20] } },
-                                                        { "grid@chest_ui.grid_items": { "grid_dimensions": [12, 5], "size": [216, 90] } },
-                                                        { "controls@chest_ui.bp_controls_row": { "size": [216, 18] } }
-                                                    ]
+                                                    "tabs@chest_ui.bp_tabs": {}
+                                                },
+                                                {
+                                                    "grid@chest_ui.grid_items": {
+                                                        "grid_dimensions": [12, 5]
+                                                    }
+                                                },
+                                                {
+                                                    "controls@chest_ui.bp_controls_row": {}
                                                 },
                                                 {
                                                     "gap2@common.empty_panel": {
