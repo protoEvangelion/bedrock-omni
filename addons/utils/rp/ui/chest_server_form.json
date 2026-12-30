@@ -229,16 +229,16 @@
         "size": ["216px", 20],
         "collection_name": "form_buttons",
         "controls": [
-            { "s60@chest_ui.bp_tab_panel": { "collection_index": 60, "size": [21, 18] } },
-            { "s61@chest_ui.bp_tab_panel": { "collection_index": 61, "size": [21, 18] } },
-            { "s62@chest_ui.bp_tab_panel": { "collection_index": 62, "size": [21, 18] } },
-            { "s63@chest_ui.bp_tab_panel": { "collection_index": 63, "size": [21, 18] } },
-            { "s64@chest_ui.bp_tab_panel": { "collection_index": 64, "size": [21, 18] } },
-            { "s65@chest_ui.bp_tab_panel": { "collection_index": 65, "size": [21, 18] } },
-            { "s66@chest_ui.bp_tab_panel": { "collection_index": 66, "size": [21, 18] } },
-            { "s67@chest_ui.bp_tab_panel": { "collection_index": 67, "size": [21, 18] } },
-            { "s68@chest_ui.bp_tab_panel": { "collection_index": 68, "size": [21, 18] } },
-            { "s69@chest_ui.bp_tab_panel": { "collection_index": 69, "size": [21, 18] } }
+            { "s60@chest_ui.inventory_item_panel": { "collection_index": 60, "size": [21, 18] } },
+            { "s61@chest_ui.inventory_item_panel": { "collection_index": 61, "size": [21, 18] } },
+            { "s62@chest_ui.inventory_item_panel": { "collection_index": 62, "size": [21, 18] } },
+            { "s63@chest_ui.inventory_item_panel": { "collection_index": 63, "size": [21, 18] } },
+            { "s64@chest_ui.inventory_item_panel": { "collection_index": 64, "size": [21, 18] } },
+            { "s65@chest_ui.inventory_item_panel": { "collection_index": 65, "size": [21, 18] } },
+            { "s66@chest_ui.inventory_item_panel": { "collection_index": 66, "size": [21, 18] } },
+            { "s67@chest_ui.inventory_item_panel": { "collection_index": 67, "size": [21, 18] } },
+            { "s68@chest_ui.inventory_item_panel": { "collection_index": 68, "size": [21, 18] } },
+            { "s69@chest_ui.inventory_item_panel": { "collection_index": 69, "size": [21, 18] } }
         ]
     },
     "bp_controls_row": {
@@ -546,16 +546,6 @@
                     "$condition": "§c§h§e§s§t§7§6",
                     "ignored": "$disable_66_slots_layout"
                 }
-            }
-        ]
-    },
-    "bp_tab_panel": {
-        "type": "panel",
-        "size": [21, 18],
-        "layer": 1,
-        "controls": [
-            {
-                "inventory_item@chest_ui.inventory_item": {}
             }
         ]
     },
