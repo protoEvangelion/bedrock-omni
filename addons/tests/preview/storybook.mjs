@@ -7,7 +7,7 @@ const openBackpack = [
   { type: "wear_backpack" },
   { type: "open_backpack" },
 ];
-// open the storage view, pick the Wood tab (61), then the cog (69) -> rules
+// open the storage view, pick the Trees tab (61), then the cog (69) -> rules
 const bpRulesGrid = [
   ...openBackpack,
   { type: "form_action", index: 61 },
@@ -26,7 +26,7 @@ export const OBJECTS = [
       { id: "contents-ore", title: "Ore group view", steps: [...openBackpack, { type: "form_action", index: 62 }] },
       { id: "search", title: "Search box", steps: [...openBackpack, { type: "form_action", index: 72 }] },
       { id: "rules-ore", title: "Ore rules grid (cog on Ore view)", steps: [...openBackpack, { type: "form_action", index: 62 }, { type: "form_action", index: 69 }] },
-      { id: "rules-grid", title: "Wood rules grid (cog on a group view)", steps: [...bpRulesGrid] },
+      { id: "rules-grid", title: "Trees rules grid (cog on a group view)", steps: [...bpRulesGrid] },
       { id: "rules-search", title: "Rules grid search", steps: [...bpRulesGrid, { type: "form_action", index: 71 }] },
       { id: "rules-picker", title: "Catalogue picker (Add)", steps: [...bpRulesGrid, { type: "form_action", index: 61 }] },
       {

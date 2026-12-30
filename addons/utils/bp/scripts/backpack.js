@@ -474,6 +474,8 @@ function getCfg(player) {
             g.preset = "misc";
             g.name = "Misc";
           }
+          // the "wood" preset is now called Trees; rename untouched default groups
+          if (g.preset === "wood" && g.name === "Wood") g.name = "Trees";
         }
         for (const g of defaultConfig().groups) {
           // legacy gems / ores groups count as the merged Ore group (hydrateCfg
@@ -981,7 +983,7 @@ function prettySort(ids) {
 }
 
 const PRESET_CHOICES = [
-  ["wood", "Wood"],
+  ["wood", "Trees"],
   ["ore", "Ore"],
   ["food", "Food"],
   ["misc", "Misc"],
@@ -1046,7 +1048,7 @@ async function newGroupModal(player) {
   const modal = new ModalFormData()
     .title("New group")
     .textField("Group name", "e.g. Building")
-    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Wood", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+    .dropdown("Base rule", ["Custom (add items yourself)", "All items", "Trees", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
   const res = await modal.show(player);
   if (!res.canceled) {
     const values = res.formValues ?? [];

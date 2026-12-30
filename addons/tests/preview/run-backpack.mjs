@@ -7,7 +7,7 @@ import { register } from "node:module";
 register("./preview-loader.mjs", import.meta.url);
 const harness = await import("./harness.mjs");
 const { ItemStack, EquipmentSlot } = await import("@minecraft/server");
-const { matchPreset } = await import("../../utils/bp/scripts/boxdata.js");
+const { matchPreset, defaultConfig, groupOf } = await import("../../utils/bp/scripts/boxdata.js");
 const { CATALOG } = await import("../../utils/bp/scripts/catalog.js");
 
 const results = [];
@@ -240,7 +240,7 @@ await step("A5: backpack view has the group sidebar with the active view marked"
   assert.equal(chestAt(60).name, "All items *", "active view marked in the sidebar");
   assert.deepEqual(
     [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", "")),
-    ["All items", "Wood", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "],
+    ["All items", "Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "],
   );
   assert.equal(chestAt(69).name, " ", "no cog on All items");
   assert.equal(form().buttons.length, 76 + 36, "76 buttons + the player's inventory");
@@ -479,14 +479,14 @@ await step("D1: All items has no cog: slot 69 is empty and clicking it just redr
 });
 
 await step("D2: cog on a group view opens that group's rules grid, Back tab returns to the storage view", async () => {
-  await formView("Wood");
-  assert.equal(chestAt(69).name, "Rules - Wood");
+  await formView("Trees");
+  assert.equal(chestAt(69).name, "Rules - Trees");
   await clickSlot(69);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   assert.equal(form().kind, "action", "rules grid is a native chest form");
   await clickSlot(60); // Back tab
-  assert.ok(title().startsWith("Backpack - Wood"), title());
-  assert.equal(chestAt(69).name, "Rules - Wood");
+  assert.ok(title().startsWith("Backpack - Trees"), title());
+  assert.equal(chestAt(69).name, "Rules - Trees");
 });
 
 await step("D3: collector is always on: a stored collector=false is ignored", async () => {
@@ -547,13 +547,13 @@ await step("D7: no settings toggles remain on any screen", async () => {
   const hasForbidden = () =>
     buttonTexts().concat(chestSlots().map((s) => s.name)).some((t) => forbidden.some((f) => String(t).includes(f)));
   assert.equal(hasForbidden(), false, "storage view has no settings toggles");
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   assert.equal(hasForbidden(), false, "rules grid has no settings toggles");
   assert.equal(hasForbidden(), false, "rules grid has no settings toggles");
   await clickSlot(61);
-  assert.ok(title().startsWith("Add to Wood"), title());
+  assert.ok(title().startsWith("Add to Trees"), title());
   assert.equal(hasForbidden(), false, "picker has no settings toggles");
 });
 
@@ -592,7 +592,7 @@ await step("E1b: the base-rule picker (reachable only from an All items group) l
   assert.equal(title(), "Rules - Everything");
   await click("Change base rule", true);
   assert.equal(title(), "Base rule - Everything");
-  assert.deepEqual(buttonTexts(), ["Wood", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks", "All items", "Back"]);
+  assert.deepEqual(buttonTexts(), ["Trees", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks", "All items", "Back"]);
   assert.equal(buttonTexts().filter((x) => x === "Ore").length, 1, "Ore listed once");
   assert.ok(!buttonTexts().some((x) => /gems|ores/i.test(x)), JSON.stringify(buttonTexts()));
 });
@@ -606,7 +606,7 @@ await step("E2: legacy Gems + Ores groups merge into one Ore group at the first 
     ignore: [],
     max: {},
     groups: [
-      { name: "Wood", preset: "wood", items: [] },
+      { name: "Trees", preset: "wood", items: [] },
       { name: "Gems", preset: "gems", items: [] },
       { name: "Ores", preset: "ores", items: [] },
       { name: "Food", preset: "food", items: [] },
@@ -622,7 +622,7 @@ await step("E2: legacy Gems + Ores groups merge into one Ore group at the first 
   await act({ type: "scriptevent", id: "utils:backpack" });
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
   const raw = H_CFG();
-  assert.deepEqual(raw.groups.map((g) => g.name), ["Wood", "Ore", "Food", "Misc", "Build", "Tools", "Blocks"]);
+  assert.deepEqual(raw.groups.map((g) => g.name), ["Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks"]);
   assert.equal(raw.groups[1].preset, "ore");
   assert.deepEqual(raw.groups[1].items, [], "legacy items field dropped from merged group");
   assert.deepEqual(snap().backpack.rules[1].a, ["minecraft:poppy"], "Gems edits folded into Ore");
@@ -632,7 +632,7 @@ await step("E2: legacy Gems + Ores groups merge into one Ore group at the first 
   assert.equal(memberIds("Ore").includes("minecraft:poppy"), true, "legacy addition still included");
   assert.ok(memberIds("Ore").includes("minecraft:iron_ingot"), "Ore collects ores too");
   const tabs = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", ""));
-  assert.deepEqual(tabs, ["All items", "Wood", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "]);
+  assert.deepEqual(tabs, ["All items", "Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "]);
 });
 
 await step("E3: Tools preset collects armor and no armor item lands in Blocks", async () => {
@@ -689,6 +689,62 @@ await step("E4: Ore preset is the union of gems and ores; legacy preset names st
   assert.ok(!raw.groups.some((g) => g.name === "Gems" || g.name === "Ores" || g.preset === "gems" || g.preset === "ores"));
   assert.equal(raw.groups.length, 7, "defaults restored around the merged Ore group");
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
+});
+
+await step("E4b: default groups include Trees and tree starters land in it", async () => {
+  assert.deepEqual(defaultConfig().groups.map((g) => g.name), ["Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks"]);
+  for (const id of [
+    "minecraft:oak_sapling",
+    "minecraft:spruce_sapling",
+    "minecraft:birch_sapling",
+    "minecraft:jungle_sapling",
+    "minecraft:acacia_sapling",
+    "minecraft:dark_oak_sapling",
+    "minecraft:cherry_sapling",
+    "minecraft:pale_oak_sapling",
+    "minecraft:mangrove_propagule",
+    "minecraft:azalea",
+    "minecraft:flowering_azalea",
+  ]) {
+    assert.ok(CATALOG.includes(id), id + " is in the catalogue");
+    assert.ok(matchPreset(id, "wood"), id + " is matched by the wood preset");
+    assert.equal(groupOf(id, defaultConfig())?.name, "Trees", id + " lands in Trees, not an earlier group");
+  }
+  for (const id of ["minecraft:wheat_seeds", "minecraft:beetroot_seeds", "minecraft:melon_seeds", "minecraft:pumpkin_seeds"]) {
+    assert.equal(matchPreset(id, "wood"), false, id + " is a crop seed, not a tree");
+  }
+});
+
+await step("E4c: a legacy Wood group migrates to Trees and keeps its hand edits", async () => {
+  await fresh();
+  await act({ type: "wear_backpack" });
+  setCfg({
+    collector: true,
+    deleteUnmatched: false,
+    ignore: [],
+    max: {},
+    groups: [
+      { name: "Wood", preset: "wood", items: [] },
+      { name: "Ore", preset: "ore", items: [] },
+      { name: "Food", preset: "food", items: [] },
+      { name: "Misc", preset: "misc", items: [] },
+      { name: "Build", preset: "build", items: [] },
+      { name: "Tools", preset: "tools", items: [] },
+      { name: "Blocks", preset: "blocks", items: [] },
+    ],
+  });
+  P().setDynamicProperty("ut_bp_rule_0", JSON.stringify({ a: ["minecraft:poppy"], r: ["minecraft:barrel"] }));
+  await act({ type: "scriptevent", id: "utils:backpack" });
+  assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
+  const raw = H_CFG();
+  assert.deepEqual(raw.groups.map((g) => g.name), ["Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks"]);
+  assert.equal(raw.groups[0].preset, "wood", "preset id stays wood for save compatibility");
+  assert.deepEqual(snap().backpack.rules[0].a, ["minecraft:poppy"], "hand additions preserved");
+  assert.deepEqual(snap().backpack.rules[0].r, ["minecraft:barrel"], "hand removals preserved");
+  const tabs = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", ""));
+  assert.deepEqual(tabs, ["All items", "Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "]);
+  const r = await act({ type: "pickup", typeId: "minecraft:mangrove_propagule", amount: 1 });
+  assert.equal(r.cancel, true, "mangrove propagule is collected by the migrated Trees group");
 });
 
 await step("E5: picker omits items the group already collects", async () => {
@@ -836,7 +892,7 @@ function require_cfg() {
     ignore: [],
     max: {},
     groups: [
-      { name: "Wood", preset: "wood", items: [] },
+      { name: "Trees", preset: "wood", items: [] },
       { name: "Ore", preset: "ore", items: [] },
       { name: "Food", preset: "food", items: [] },
       { name: "Misc", preset: "misc", items: [] },
@@ -897,7 +953,7 @@ await step("G2: corrupt ut_bp_cfg falls back to defaults", async () => {
   assert.ok(title().startsWith("Backpack"), title());
   assert.deepEqual(
     [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", "")),
-    ["All items", "Wood", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "],
+    ["All items", "Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "],
   );
 });
 
@@ -926,7 +982,7 @@ await step("G4: legacy Mob drops group is migrated and all defaults restored", a
   setCfg({ collector: true, deleteUnmatched: false, ignore: [], max: {}, groups: [{ name: "Mob drops", preset: "mobdrops", items: [] }] });
   await act({ type: "scriptevent", id: "utils:backpack" });
   const side = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => chestAt(60 + i).name.replace(" *", "")).sort();
-  assert.deepEqual(side, [" ", "All items", "Blocks", "Build", "Food", "Misc", "Ore", "Tools", "Wood"]);
+  assert.deepEqual(side, [" ", "All items", "Blocks", "Build", "Food", "Misc", "Ore", "Tools", "Trees"]);
   assert.ok(!side.includes("Mob drops"));
 });
 
@@ -1051,9 +1107,9 @@ await step("I1: a group cog opens that group's rules grid with its own items", a
 });
 
 await step("I2: rules grid is a 76 chest form: 60 slots (12 wide) + tabs + 5 controls", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   const f = form();
   assert.equal(f.kind, "action", "rules grid renders through the chest JSON-UI");
   assert.equal(f.buttons.length, CHEST_SLOTS + 36, "76 slots + the player's inventory buttons");
@@ -1068,18 +1124,18 @@ await step("I2: rules grid is a 76 chest form: 60 slots (12 wide) + tabs + 5 con
   assert.equal(chestAt(70).name, " ", "no prev on page 1");
   assert.equal(chestAt(71).name, "Search");
   assert.equal(chestAt(72).name, " ", "no restore when nothing is excluded");
-  assert.equal(chestAt(73).name, "1/3", "page control");
+  assert.equal(chestAt(73).name, "1/4", "page control");
   assert.equal(chestAt(74).name, ">>");
 });
 
 await step("I3: tapping a rule removes it from the group and stops collecting it", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
   await click("Barrel");
   assert.ok(msgs().some((m) => m.includes("Removed") && m.includes("Barrel")), JSON.stringify(msgs().slice(-3)));
   assert.deepEqual(snap().backpack.rules[0].r, ["minecraft:barrel"]);
-  assert.equal(memberIds("Wood").includes("minecraft:barrel"), false);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove", "the grid redraws");
+  assert.equal(memberIds("Trees").includes("minecraft:barrel"), false);
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove", "the grid redraws");
   assert.equal(chestItems().length, CHEST_PAGE, "the page stays full as rules shift up");
   assert.equal(chestNames().includes("Barrel"), false, "Barrel is gone from the rule grid");
   // the pickup rule follows: barrels now stay in the inventory
@@ -1091,7 +1147,7 @@ await step("I3: tapping a rule removes it from the group and stops collecting it
 });
 
 await step("I4: removing a rule covers every metadata variant of that type", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
   await click("Barrel");
   await act({ type: "form_cancel" });
@@ -1109,7 +1165,7 @@ await step("I5: removing a rule ejects stored stacks of that item to the invento
   const p2 = await act({ type: "pickup", typeId: "minecraft:barrel", amount: 2, meta: { name: "Special" } });
   assert.equal(p2.cancel, true);
   assert.equal(snap().backpack.items["minecraft:barrel"], 5);
-  await act({ type: "scriptevent", id: "utils:bpform", message: "Wood" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Trees" });
   await clickSlot(69);
   await click("Barrel");
   const s = snap();
@@ -1131,7 +1187,7 @@ await step("I6: rule removal drops the stack on the ground when the inventory is
   for (let i = 0; i < inv.size; i++) {
     inv.setItem(i, new ItemStack(`minecraft:item_${"abcdefghij"[Math.floor(i / 10)]}${i % 10}`, 1));
   }
-  await act({ type: "scriptevent", id: "utils:bpform", message: "Wood" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Trees" });
   await clickSlot(69);
   await click("Barrel");
   const s = snap();
@@ -1161,12 +1217,12 @@ await step("I7: stored stacks stay when another group still collects the item", 
 });
 
 await step("I8: re-adding a removed preset item from the picker restores it instead of adding a custom id", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
   await click("Barrel");
   assert.deepEqual(snap().backpack.rules[0].r, ["minecraft:barrel"]);
   await clickSlot(61); // Add tab -> picker
-  assert.ok(title().startsWith("Add to Wood"), title());
+  assert.ok(title().startsWith("Add to Trees"), title());
   await clickSlot(71); // picker search
   assert.equal(form().kind, "modal");
   await act({ type: "form_modal", values: ["barrel"] });
@@ -1174,9 +1230,9 @@ await step("I8: re-adding a removed preset item from the picker restores it inst
   await clickSlot(0);
   assert.deepEqual(snap().backpack.rules[0].r, [], "restored to the preset list");
   assert.deepEqual(snap().backpack.rules[0].a, [], "no redundant custom entry");
-  assert.ok(memberIds("Wood").includes("minecraft:barrel"));
+  assert.ok(memberIds("Trees").includes("minecraft:barrel"));
   await clickSlot(60); // Back tab -> rules grid, not the storage view
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
 });
 
 await step("I9: picker paginates the whole catalogue 60 per page with Search and Clear", async () => {
@@ -1242,33 +1298,36 @@ await step("I10: tapping a picker slot adds the item to the group's rule list", 
   assert.ok(title().startsWith("Backpack - Food"), title());
 });
 
-await step("I11: rules grid pagination walks 178 Wood rules over 3 pages (60/60/58)", async () => {
-  await formView("Wood");
+await step("I11: rules grid pagination walks 182 Trees rules over 4 pages (60/60/60/2)", async () => {
+  await formView("Trees");
   await clickSlot(69);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   const p1 = chestNames();
   assert.equal(p1.length, 60);
   await clickSlot(74);
-  assert.equal(title(), "Rules - Wood (2/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (2/4) - tap = remove");
   const p2 = chestNames();
   assert.equal(p2.length, 60);
   assert.notDeepEqual(p1.slice(0, 3), p2.slice(0, 3));
   await clickSlot(74);
-  assert.equal(title(), "Rules - Wood (3/3) - tap = remove");
-  assert.equal(chestItems().length, 58);
+  assert.equal(title(), "Rules - Trees (3/4) - tap = remove");
+  assert.equal(chestItems().length, 60);
+  await clickSlot(74);
+  assert.equal(title(), "Rules - Trees (4/4) - tap = remove");
+  assert.equal(chestItems().length, 2);
   assert.equal(chestAt(74).name, " ", "no next on the last page");
   await clickSlot(70);
-  assert.equal(title(), "Rules - Wood (2/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (3/4) - tap = remove");
 });
 
 await step("I12: rules grid Search filters by name/id and marks Search*", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
   await clickSlot(71);
   assert.equal(form().kind, "modal");
   assert.ok(title().includes("rules"), title());
   await act({ type: "form_modal", values: ["oak"] });
-  assert.equal(title(), 'Rules - Wood - "oak" (1/1) - tap = remove');
+  assert.equal(title(), 'Rules - Trees - "oak" (1/1) - tap = remove');
   assert.equal(chestAt(71).name, "Search*");
   assert.equal(chestAt(62).name, "Search*");
   assert.equal(chestItems().length, 42);
@@ -1276,17 +1335,17 @@ await step("I12: rules grid Search filters by name/id and marks Search*", async 
   // cancelling the modal keeps the previous query
   await clickSlot(71);
   await act({ type: "form_cancel" });
-  assert.equal(title(), 'Rules - Wood - "oak" (1/1) - tap = remove');
+  assert.equal(title(), 'Rules - Trees - "oak" (1/1) - tap = remove');
   assert.equal(chestAt(71).name, "Search*");
   // an empty query restores the full list
   await clickSlot(71);
   await act({ type: "form_modal", values: [""] });
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   assert.equal(chestAt(71).name, "Search");
 });
 
 await step("I13: Restore removed brings back every excluded preset item and disappears", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
   await click("Barrel");
   await click("Acacia Boat");
@@ -1294,8 +1353,8 @@ await step("I13: Restore removed brings back every excluded preset item and disa
   assert.equal(chestAt(72).name, "Restore (2)");
   await click("Restore (2)");
   assert.deepEqual(snap().backpack.rules[0].r, []);
-  assert.equal(memberIds("Wood").length, 178);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(memberIds("Trees").length, 182);
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   assert.equal(chestAt(72).name, " ", "restore disappears when nothing is excluded");
 });
 
@@ -1319,7 +1378,7 @@ await step("I14: an All items group's Change base rule applies a preset immediat
 });
 
 await step("I15: no preset picker opens from a group's rules grid (slot 63 is dead) and edits survive tapping it", async () => {
-  await formView("Wood");
+  await formView("Trees");
   await clickSlot(69);
   await click("Barrel"); // one removal on record
   await clickSlot(61); // picker
@@ -1327,9 +1386,9 @@ await step("I15: no preset picker opens from a group's rules grid (slot 63 is de
   await act({ type: "form_modal", values: ["poppy"] });
   await clickSlot(0); // add poppy
   await clickSlot(60); // back to the rules grid
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   await clickSlot(63); // dead preset slot
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove", "still the rules grid, no preset picker");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove", "still the rules grid, no preset picker");
   assert.ok(!String(title()).startsWith("Base rule"), title());
   const s = snap();
   assert.equal((s.backpack.cfg ?? require_cfg()).groups[0].preset, "wood", "preset unchanged");
@@ -1390,13 +1449,13 @@ await step("I18: legacy group.items field migrates into the delta store", async 
   const cfg = JSON.parse(JSON.stringify(require_cfg()));
   cfg.groups[0].items = ["minecraft:poppy"];
   setCfg(cfg);
-  await act({ type: "scriptevent", id: "utils:bpform", message: "Wood" });
-  assert.equal(chestAt(69).name, "Rules - Wood");
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Trees" });
+  assert.equal(chestAt(69).name, "Rules - Trees");
   await clickSlot(69);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   await clickSlot(71);
   await act({ type: "form_modal", values: ["poppy"] });
-  assert.ok(memberIds("Wood").includes("minecraft:poppy"), "legacy items field migrated to the delta store");
+  assert.ok(memberIds("Trees").includes("minecraft:poppy"), "legacy items field migrated to the delta store");
   assert.equal(snap().backpack.cfg.groups[0].items, undefined, "items field dropped from the config");
   assert.deepEqual(snap().backpack.rules[0].a, ["minecraft:poppy"]);
   assert.equal(snap().errors.length, 0, JSON.stringify(snap().errors));
@@ -1405,11 +1464,11 @@ await step("I18: legacy group.items field migrates into the delta store", async 
 await step("I19: the dead preset slot never replaces the preset or ejects stored stacks", async () => {
   await fresh();
   await act({ type: "wear_backpack" });
-  await act({ type: "scriptevent", id: "utils:bpform", message: "Wood" });
+  await act({ type: "scriptevent", id: "utils:bpform", message: "Trees" });
   await clickSlot(69);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove");
   for (let i = 0; i < 3; i++) await clickSlot(63);
-  assert.equal(title(), "Rules - Wood (1/3) - tap = remove", "grid just redraws");
+  assert.equal(title(), "Rules - Trees (1/4) - tap = remove", "grid just redraws");
   const s = snap();
   assert.equal(require_cfg().groups[0].preset, "wood", "preset still wood");
   assert.equal(s.backpack.items["minecraft:oak_log"], 200, "oak logs stay stored");
@@ -1455,16 +1514,16 @@ await step("J2: search is case-insensitive, matches ids, and an empty query rest
 });
 
 await step("J3: search works inside a group and combines with the group filter", async () => {
-  await searchOpen(SEED, "Wood");
+  await searchOpen(SEED, "Trees");
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
-  assert.ok(title().startsWith("Backpack - Wood"), title());
+  assert.ok(title().startsWith("Backpack - Trees"), title());
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
   await click("Search*");
   await act({ type: "form_modal", values: ["diamond"] });
-  assert.equal(chestItems().length, 0, "diamond is not in the Wood group");
+  assert.equal(chestItems().length, 0, "diamond is not in the Trees group");
   assert.ok(title().includes("0") === false, "no bogus counts in the title");
-  assert.equal(title(), 'Backpack - Wood - "diamond" (empty)');
+  assert.equal(title(), 'Backpack - Trees - "diamond" (empty)');
 });
 
 await step("J4: a query in one view does not leak into another group and clearing happens on leaving", async () => {
@@ -1478,7 +1537,7 @@ await step("J4: a query in one view does not leak into another group and clearin
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
-  await click("Wood");
+  await click("Trees");
   assert.ok(chestControl("Search"), "query cleared when picking a group");
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
   await click("All items");
@@ -1507,7 +1566,7 @@ await step("J6: withdrawing from search results keeps the filter and re-counts m
 });
 
 await step("J7: searching from a group keeps the group filter and reports no errors", async () => {
-  await searchOpen(SEED, "Wood");
+  await searchOpen(SEED, "Trees");
   await click("Search");
   await act({ type: "form_modal", values: ["oak"] });
   assert.deepEqual(chestNames().sort(), ["Oak Log", "Oak Planks"]);
