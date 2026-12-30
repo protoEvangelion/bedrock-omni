@@ -187,9 +187,9 @@
                                                     "orientation": "vertical",
                                                     "size": ["216px", "default"],
                                                     "controls": [
-                                                        { "tabs@chest_ui.bp_tabs": {} },
-                                                        { "grid@chest_ui.grid_items": { "grid_dimensions": [12, 5] } },
-                                                        { "controls@chest_ui.bp_controls_row": {} }
+                                                        { "tabs@chest_ui.bp_tabs": { "size": [216, 20] } },
+                                                        { "grid@chest_ui.grid_items": { "grid_dimensions": [12, 5], "size": [216, 90] } },
+                                                        { "controls@chest_ui.bp_controls_row": { "size": [216, 18] } }
                                                     ]
                                                 },
                                                 {
@@ -244,7 +244,7 @@
     "bp_controls_row": {
         "type": "stack_panel",
         "orientation": "horizontal",
-        "size": ["100%", 18],
+        "size": ["216px", 18],
         "collection_name": "form_buttons",
         "controls": [
             {
