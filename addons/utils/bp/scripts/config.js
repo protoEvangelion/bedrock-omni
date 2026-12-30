@@ -18,7 +18,7 @@ export const CONFIG = {
   // sprint = super speed, sneak = drop, ground = disarmed.
   jetpack: {
     doubleTapTicks: 8, // two jump presses within this window arm the pack
-    singleScale: 0.35, // normal flight = 35% of boost.speed; full stick = 100%
+    singleScale: 0.75, // normal flight = 75% of boost.speed; full stick = 100%
   },
 
   // Extra upward impulse per tick when thrusting while inside a liquid.
