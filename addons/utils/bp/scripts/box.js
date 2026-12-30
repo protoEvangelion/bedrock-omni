@@ -53,6 +53,8 @@ function getCfg(player) {
             g.preset = "misc";
             g.name = "Misc";
           }
+          // the "wood" preset is now called Trees; rename untouched default groups
+          if (g.preset === "wood" && g.name === "Wood") g.name = "Trees";
         }
         // make sure every default group exists (new presets arrive here)
         for (const g of defaultConfig().groups) {
@@ -713,7 +715,7 @@ async function settingsMenu(player) {
     const modal = new ModalFormData()
       .title("New group")
       .textField("Group name", "e.g. Building")
-      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Wood", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
+      .dropdown("Base rule", ["Custom (add items from hand)", "All items", "Trees", "Ore", "Food", "Misc", "Build / Redstone", "Tools", "Blocks"], 0);
     const res2 = await modal.show(player);
     if (!res2.canceled) {
       const values = res2.formValues ?? [];

@@ -5,7 +5,7 @@ export const PRESET_NAMES = ["all", "wood", "ore", "food", "misc", "build", "too
 
 const PRESET_LABELS = {
   all: "All items",
-  wood: "Wood",
+  wood: "Trees",
   ore: "Ore",
   food: "Food",
   misc: "Misc",
@@ -21,7 +21,9 @@ const ORES = (id) => /(_ore$|^minecraft:raw_|_ingot$|_nugget$|ancient_debris|net
 const PRESETS = {
   all: () => true,
   wood: (id) =>
-    /(_log|_wood|planks|_fence|_gate|_door|_trapdoor|_sign|_boat|_sapling|_leaves)$/.test(id) ||
+    /(_log|_wood|planks|_fence|_gate|_door|_trapdoor|_sign|_boat|_sapling|_propagule|_leaves)$/.test(id) ||
+    // tree starters that are not named *_sapling: azalea / flowering azalea / flowered azalea leaves
+    /^minecraft:(azalea|flowering_azalea|azalea_leaves_flowered)$/.test(id) ||
     /planks|_fence|_gate|_door|_trapdoor|_sign|_boat/.test(id) ||
     /^minecraft:(stick|chest|barrel|crafting_table|oak_log|spruce_log|birch_log|jungle_log|acacia_log|dark_oak_log|mangrove_log|cherry_log|pale_oak_log)$/.test(id),
   // "ore" is the union of the old gems + ores groups (legacy ids map to it)
@@ -56,7 +58,7 @@ export const defaultConfig = () => ({
   ignore: [],
   max: {},
   groups: [
-    { name: "Wood", preset: "wood", items: [] },
+    { name: "Trees", preset: "wood", items: [] },
     { name: "Ore", preset: "ore", items: [] },
     { name: "Food", preset: "food", items: [] },
     { name: "Misc", preset: "misc", items: [] },

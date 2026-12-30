@@ -71,7 +71,7 @@ await step("box: punch opens the groups modal in a 3-per-row grid", async () => 
   const labels = rows.flatMap((r) => r.buttons.map((b) => b.label));
   assert.deepEqual(labels.slice(0, 8), [
     "All items",
-    "Wood",
+    "Trees",
     "Ore",
     "Food",
     "Misc",
@@ -186,7 +186,7 @@ await step("backpack: open shows the chest view with the group sidebar and the r
   assert.equal(f.kind, "action");
   assert.ok(String(f.title).includes("Backpack - All items"), f.title);
   const side = chestOf().slice(60, 70).map((s) => s.name);
-  assert.deepEqual(side.slice(0, 9).map((n) => n.replace(" *", "")), ["All items", "Wood", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "]);
+  assert.deepEqual(side.slice(0, 9).map((n) => n.replace(" *", "")), ["All items", "Trees", "Ore", "Food", "Misc", "Build", "Tools", "Blocks", " "]);
   assert.equal(side[0], "All items *");
   assert.equal(side[9], " ", "no cog on All items");
 });
@@ -276,13 +276,13 @@ await step("backpack: no cog on All items; a group cog opens that group's rules 
   await clickAction(69);
   assert.ok(String(form().title).includes("Backpack - All items"), "empty slot 69 redraws the All items view");
   assert.equal(chestByName("All items *").slot, 60);
-  await clickAction(61); // Wood tab
+  await clickAction(61); // Trees tab
   await clickAction(69); // cog
   const f = form();
   assert.equal(f.kind, "action");
-  assert.ok(String(f.title).includes("Rules - Wood"), f.title);
+  assert.ok(String(f.title).includes("Rules - Trees"), f.title);
   await clickAction(60); // Back tab
-  assert.ok(String(form().title).includes("Backpack - Wood"), form().title);
+  assert.ok(String(form().title).includes("Backpack - Trees"), form().title);
 });
 
 await step("backpack: stored collector/delete toggles are ignored (collector on, never auto-delete)", async () => {
