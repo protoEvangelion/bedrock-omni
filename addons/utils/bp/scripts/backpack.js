@@ -1508,7 +1508,15 @@ function onPickup(event) {
             ent.remove();
           }
         }
-        if (store > 0) addStored(player, key, store);
+        if (store > 0) {
+          addStored(player, key, store);
+          // cancelled pickup skips the vanilla pop sound, so play it ourselves
+          try {
+            player.playSound("random.pop", { volume: 0.3, pitch: 1.1 + Math.random() * 0.3 });
+          } catch {
+            /* ignore */
+          }
+        }
       } catch (err) {
         try {
           console.warn(`[backpack] pickup apply failed: ${err}`);
