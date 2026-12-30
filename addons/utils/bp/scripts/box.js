@@ -476,6 +476,11 @@ function onPickup(event) {
           } else {
             storeAdd(player, typeId, store);
           }
+          try {
+            player.playSound("random.pop", { volume: 0.3, pitch: 1.1 + Math.random() * 0.3 });
+          } catch {
+            /* ignore */
+          }
         }
       } catch (err) {
         try {
