@@ -4,26 +4,26 @@
     "name": "AAA Utils BP",
     "description": "AAA Utils v2.21.0 - jetpack, Aether Omnitool, Road Tool, Void Chest.",
     "uuid": "bc2ff1ba-d72b-436f-aad4-222afc84915b",
-    "version": [2, 38, 0],
+    "version": [2, 39, 0],
     "min_engine_version": [1, 21, 0]
   },
   "modules": [
     {
       "type": "data",
       "uuid": "54a17d9c-109a-4c0f-a851-b9769dc26f4e",
-      "version": [2, 38, 0]
+      "version": [2, 39, 0]
     },
     {
       "type": "script",
       "language": "javascript",
       "entry": "scripts/main.js",
       "uuid": "f5d260f0-c126-4b8b-a858-ee47d8e7704f",
-      "version": [2, 38, 0]
+      "version": [2, 39, 0]
     }
   ],
   "dependencies": [
     { "module_name": "@minecraft/server", "version": "2.12.0" },
     { "module_name": "@minecraft/server-ui", "version": "2.4.0" },
-    { "uuid": "3f678caa-a8ac-406d-a665-ff99fa6aa528", "version": [2, 38, 0] }
+    { "uuid": "3f678caa-a8ac-406d-a665-ff99fa6aa528", "version": [2, 39, 0] }
   ]
 }
