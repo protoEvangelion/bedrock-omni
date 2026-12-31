@@ -178,6 +178,19 @@ function boxContainer(player) {
   }
 }
 
+function carriesBackpack(player) {
+  try {
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (!inv) return false;
+    for (let i = 0; i < inv.size; i++) {
+      if (inv.getItem(i)?.typeId === IDS.backpack) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
+}
+
 function ownsBox(player) {
   try {
     if (boxEntity(player)) return true;
@@ -437,8 +450,10 @@ function onPickup(event) {
     const stack = event.item.getComponent("minecraft:item")?.itemStack;
     if (!stack) return;
     if (!ownsBox(player)) return;
-    // wearing the Aether Backpack: its own collector handles pickups instead
-    if (isWearingBackpack(player)) return;
+    // carrying the Aether Backpack at all (worn or in the inventory): the box
+    // must not collect pickups while the backpack is off; only wearing it
+    // enables collection (handled by the backpack's own collector).
+    if (isWearingBackpack(player) || carriesBackpack(player)) return;
 
     const cfg = getCfg(player);
     const counts = countsOf(player);
