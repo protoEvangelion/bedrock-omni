@@ -177,7 +177,7 @@ if (!idBlock) {
   const used = new Set();
   for (const file of walk(path.join(BP, "scripts")).filter((f) => f.endsWith(".js"))) {
     const src = fs.readFileSync(file, "utf8");
-    for (const match of src.matchAll(/IDS\.(\w+)/g)) used.add(match[1]);
+    for (const match of src.matchAll(/\bIDS\.(\w+)/g)) used.add(match[1]);
   }
   for (const key of used) {
     if (!declared.has(key)) fail(`IDS.${key} is used by a script but not declared in config.js`);

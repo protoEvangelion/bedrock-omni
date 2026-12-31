@@ -2,6 +2,8 @@
 
 - One folder per addon: `<addon>/{addon.json, bp/, rp/, README.md, <Name>.mcaddon}`. `addon.json` drives discovery.
 - `npm run ship` = validate + test + build + install. `npm run new -- <id> "Name"` scaffolds the next addon.
+- Commit each addon change to git as you make it; do not leave the live world pack ahead of the repo. Before syncing to BDS, verify the source pack has the current blocks/textures/scripts - full `sync-utils.ps1` uses `robocopy /MIR` and a stale worktree will downgrade/delete live-only files.
+- In animal pens, keep solid blocks (hay, chests, cauldrons, etc.) at least one empty block away from fences/gates; pigs and other mobs can jump over from a block next to the fence.
 - `npm run open` shows the live dev-pack folder. Game must be fully restarted to see new dev packs.
 - Never hand-edit `<Name>.mcaddon` (build artifact). Tune numbers in `bp/scripts/config.js`.
 - `bp/scripts/physics.js` is pure (no `@minecraft/server` import) so `tests/run.mjs` can unit test it;
