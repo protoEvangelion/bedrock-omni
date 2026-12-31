@@ -201,7 +201,7 @@ function deny(player, owner, what) {
 }
 
 export function initOwnerLock() {
-  system.afterEvents.scriptEventReceive?.subscribe((ev) => {
+  system.afterEvents.scriptEventReceive.subscribe((ev) => {
     if (ev.id === "utils:owners") console.log(`[ownerlock] owners=${Object.keys(loadOwners()).length} regions=${JSON.stringify(loadRegions())}`);
     if (ev.id === "utils:doorcodes") console.log(`[doorcode] codes: ${JSON.stringify(loadDoorCodes())}`);
     if (ev.id === "utils:doorcode") {
@@ -251,7 +251,7 @@ export function initOwnerLock() {
   // Iron golem guard: village golems ignore light level, so remove any golem
   // that spawns/stands on utils:hardglass (no drops, no damage).
   const GLASS_ID = "utils:hardglass";
-  const SOLID = new Set([GLASS_ID, "utils:deepdarkwood", "utils:darkbrownwood"]);
+  const SOLID_IDS = new Set([GLASS_ID, "utils:deepdarkwood", "utils:darkbrownwood"]);
   function cullGolemOnGlass(entity) {
     try {
       if (entity.typeId !== "minecraft:iron_golem") return;
@@ -263,7 +263,7 @@ export function initOwnerLock() {
       // Keep golems spawning/standing in water (iron farm water pads/channels),
       // even when the glass is underneath the water.
       if (wet(feet) || wet(below)) return;
-      if (SOLID.has(below?.typeId) || SOLID.has(feet?.typeId)) {
+      if (SOLID_IDS.has(below?.typeId) || SOLID_IDS.has(feet?.typeId)) {
         entity.remove();
         console.log(`[ironguard] removed iron golem on locked block at ${Math.floor(loc.x)},${Math.floor(loc.y)},${Math.floor(loc.z)}`);
       }
@@ -271,7 +271,7 @@ export function initOwnerLock() {
       /* ignore */
     }
   }
-  world.afterEvents.entitySpawn?.subscribe((event) => {
+  world.afterEvents.entitySpawn.subscribe((event) => {
     cullGolemOnGlass(event.entity);
   });
   system.runInterval(() => {
@@ -288,7 +288,7 @@ export function initOwnerLock() {
     }
   }, 40);
   // Record the placer as owner.
-  world.afterEvents.playerPlaceBlock?.subscribe((event) => {
+  world.afterEvents.playerPlaceBlock.subscribe((event) => {
     try {
       const id = event.block?.typeId;
       if (!isProtected(id)) return;
@@ -328,7 +328,7 @@ export function initOwnerLock() {
   });
 
   // Only the owner may break protected blocks.
-  world.beforeEvents.playerBreakBlock?.subscribe((event) => {
+  world.beforeEvents.playerBreakBlock.subscribe((event) => {
     try {
       const id = event.block?.typeId;
       if (!isProtected(id)) return;
@@ -355,7 +355,7 @@ export function initOwnerLock() {
   });
 
   // Clean up ownership records after a break.
-  world.afterEvents.playerBreakBlock?.subscribe((event) => {
+  world.afterEvents.playerBreakBlock.subscribe((event) => {
     try {
       const map = loadOwners();
       const loc = event.block.location;
@@ -385,7 +385,7 @@ export function initOwnerLock() {
 
   // Only the owner may open/interact with a door, unless a passcode is set
   // (then anyone can open it with the code; owner sneak+use changes the code).
-  world.beforeEvents.playerInteractWithBlock?.subscribe((event) => {
+  world.beforeEvents.playerInteractWithBlock.subscribe((event) => {
     try {
       const id = event.block?.typeId;
       if (!isDoor(id)) return;
@@ -437,7 +437,7 @@ export function initOwnerLock() {
     { id: "minecraft:melon_slice", name: "Melon Slice" },
     { id: "minecraft:golden_apple", name: "Golden Apple" },
   ];
-  world.afterEvents.playerInteractWithBlock?.subscribe((event) => {
+  world.afterEvents.playerInteractWithBlock.subscribe((event) => {
     try {
       const b = event.block;
       if (!b || b.x !== -599 || b.y !== 83 || b.z !== 1144 || b.dimension.id !== "minecraft:overworld") return;

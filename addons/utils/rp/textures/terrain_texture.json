@@ -1,23 +1,23 @@
 {
-  "resource_pack_name": "utils_assets",
-  "texture_name": "atlas.terrain",
-  "padding": 8,
-  "num_mip_levels": 4,
-  "texture_data": {
-    "voidchest": {
-      "textures": "textures/blocks/voidchest"
-    },
-    "highlight": {
-      "textures": "textures/blocks/highlight"
-    },
-    "utils_hardglass": {
-      "textures": "textures/blocks/utils_hardglass"
-    },
-    "utils_deepdarkwood": {
-      "textures": "textures/blocks/utils_deepdarkwood"
-    },
-    "utils_darkbrownwood": {
-      "textures": "textures/blocks/utils_darkbrownwood"
-    }
-  }
+    "resource_pack_name":  "utils_assets",
+    "texture_name":  "atlas.terrain",
+    "padding":  8,
+    "num_mip_levels":  4,
+    "texture_data":  {
+                         "voidchest":  {
+                                           "textures":  "textures/blocks/voidchest"
+                                       },
+                         "highlight":  {
+                                           "textures":  "textures/blocks/highlight"
+                                       },
+                         "utils_hardglass":  {
+                                                 "textures":  "textures/blocks/utils_hardglass"
+                                             },
+                         "utils_deepdarkwood":  {
+                                                    "textures":  "textures/blocks/utils_deepdarkwood"
+                                                },
+                         "utils_darkbrownwood":  {
+                                                     "textures":  "textures/blocks/utils_darkbrownwood"
+                                                 }
+                     }
 }
