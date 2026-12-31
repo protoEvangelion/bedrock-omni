@@ -18,3 +18,9 @@ item.utils:tractortool=Tractor Beam
 item.utils:chunkloader=Chunk Minion (Chunk Loader)
 entity.utils:chunkminion.name=Chunk Minion
 item.utils:box=Storage Box
+
+tile.utils:hardglass.name=Unbreakable Glass
+
+tile.utils:deepdarkwood.name=Deep Dark Wood
+
+tile.utils:darkbrownwood.name=Dark Brown Wood
